@@ -115,10 +115,9 @@ describe("changeRequestCreate assignee check", { timeout: 60000 }, () => {
           createInput(testCase.assignedUserId),
         ),
       ).rejects.toBeInstanceOf(DomainError);
-      expect(
-        await countRequests(),
-        `${testCase.name} must not be stored`,
-      ).toBe(0);
+      expect(await countRequests(), `${testCase.name} must not be stored`).toBe(
+        0,
+      );
     }
 
     const created = await changeRequestCreate(

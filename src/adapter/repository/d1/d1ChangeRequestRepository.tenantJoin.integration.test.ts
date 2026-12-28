@@ -47,13 +47,7 @@ describe("D1 change request user joins", { timeout: 60000 }, () => {
     await harness.env.DB.prepare(
       "INSERT INTO change_request_histories (id, tenant_id, change_request_id, user_id, action, occurred_at) VALUES (?, ?, ?, ?, 'created', ?)",
     )
-      .bind(
-        "history-a",
-        tenantA,
-        requestId,
-        "user-b",
-        new Date().toISOString(),
-      )
+      .bind("history-a", tenantA, requestId, "user-b", new Date().toISOString())
       .run();
   }, 60000);
 

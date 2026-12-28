@@ -294,7 +294,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     return (
       await this.database
         .prepare(
-          "SELECT cr.id,cr.title,cr.customer_system_id customerSystemId,cr.received_on receivedOn,cr.status,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=cr.assigned_user_id WHERE cr.tenant_id=? ORDER BY cr.created_at DESC",
+          "SELECT cr.id,cr.title,cr.customer_system_id customerSystemId,cr.received_on receivedOn,cr.status,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=cr.assigned_user_id AND u.tenant_id=cr.tenant_id WHERE cr.tenant_id=? ORDER BY cr.created_at DESC",
         )
         .bind(tenantId)
         .all<any>()
@@ -320,7 +320,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   async changeRequestGet(tenantId: string, _actorId: string, id: string) {
     const r = await this.database
       .prepare(
-        "SELECT cr.id,cr.title,cr.body,cr.received_on receivedOn,cr.status,cr.customer_system_id customerSystemId,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=cr.assigned_user_id WHERE cr.tenant_id=? AND cr.id=?",
+        "SELECT cr.id,cr.title,cr.body,cr.received_on receivedOn,cr.status,cr.customer_system_id customerSystemId,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=cr.assigned_user_id AND u.tenant_id=cr.tenant_id WHERE cr.tenant_id=? AND cr.id=?",
       )
       .bind(tenantId, id)
       .first<any>();
@@ -347,7 +347,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     r.histories = (
       await this.database
         .prepare(
-          "SELECT h.action,u.name userName,h.occurred_at occurredAt FROM change_request_histories h LEFT JOIN users u ON u.id=h.user_id WHERE h.tenant_id=? AND h.change_request_id=? ORDER BY h.occurred_at",
+          "SELECT h.action,u.name userName,h.occurred_at occurredAt FROM change_request_histories h LEFT JOIN users u ON u.id=h.user_id AND u.tenant_id=h.tenant_id WHERE h.tenant_id=? AND h.change_request_id=? ORDER BY h.occurred_at",
         )
         .bind(tenantId, id)
         .all<any>()

@@ -4,6 +4,10 @@ import {
   type WorkersAiBinding,
   WorkersAiDraftingModel,
 } from "../adapter/drafting/workersAiDraftingModel";
+import {
+  type AttemptLimiter,
+  credentialAttemptRejection,
+} from "../adapter/endpoint/rest/credentialAttemptLimit";
 import { responseError, responseJson } from "../adapter/endpoint/rest/response";
 import { routeRequest } from "../adapter/endpoint/rest/router";
 import { AwsSesMailer } from "../adapter/mail/awsSesMailer";
@@ -38,6 +42,8 @@ export interface Env {
   AWS_SECRET_ACCESS_KEY?: string;
   MAIL_FROM?: string;
   DRAFT_QUEUE: Queue;
+  CREDENTIAL_PAIR_RATE_LIMITER?: AttemptLimiter;
+  CREDENTIAL_IP_RATE_LIMITER?: AttemptLimiter;
   AI?: WorkersAiBinding;
   DRAFTING_PROVIDER?: string;
   WORKERS_AI_DRAFTING_MODEL?: string;
@@ -115,6 +121,11 @@ export async function handleRequest(
     return env.ASSETS.fetch(request);
   }
   try {
+    const rejection = await credentialAttemptRejection(request, {
+      pair: env.CREDENTIAL_PAIR_RATE_LIMITER,
+      address: env.CREDENTIAL_IP_RATE_LIMITER,
+    });
+    if (rejection) return rejection;
     return await routeRequest({
       request,
       url,

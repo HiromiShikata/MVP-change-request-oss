@@ -12,7 +12,9 @@ const password = "Password-123";
 const email = "limited-user@example.com";
 const origin = "http://localhost:8787";
 
-type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+type Limiter = {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+};
 
 const allowing: Limiter = { limit: async () => ({ success: true }) };
 const denying: Limiter = { limit: async () => ({ success: false }) };
