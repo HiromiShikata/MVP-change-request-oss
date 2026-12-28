@@ -1,0 +1,342 @@
+import { useState } from "react";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import { FormStatus } from "../../../shared/adapter/presentation/FormStatus";
+import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
+import type { FormFailure } from "../../../shared/domain/types";
+
+type Section = {
+  id: string;
+  documentTitle: string;
+  sourceUrl: string | null;
+  location: string;
+  body: string;
+};
+type Item = {
+  id: string;
+  category: "requirement" | "affected_scope" | "test_viewpoint" | "estimate";
+  content: string;
+  reviewStatus: "unreviewed" | "modified" | "confirmed";
+  effortDays: number | null;
+  sections: Section[];
+};
+type HistoryAction =
+  | "created"
+  | "assigned"
+  | "draft_requested"
+  | "draft_succeeded"
+  | "draft_failed"
+  | "item_edited"
+  | "item_effort_entered"
+  | "item_confirmed"
+  | "exported";
+type Request = {
+  id: string;
+  title: string;
+  body: string;
+  status: string;
+  effortVisible: boolean;
+  items: Item[];
+  histories: {
+    action: HistoryAction;
+    userName: string | null;
+    occurredAt: string;
+  }[];
+  assignedUserName?: string | null;
+};
+const categories: Array<[Item["category"], string]> = [
+  ["requirement", "要件"],
+  ["affected_scope", "影響する画面・帳票・データ"],
+  ["test_viewpoint", "テスト観点"],
+  ["estimate", "見積"],
+];
+const historyActionLabels: Record<HistoryAction, string> = {
+  created: "登録",
+  assigned: "担当者を変更",
+  draft_requested: "下書きの作成を依頼",
+  draft_succeeded: "下書きを作成",
+  draft_failed: "下書きの作成に失敗",
+  item_edited: "項目を編集",
+  item_effort_entered: "見積を入力",
+  item_confirmed: "項目を確定",
+  exported: "出力",
+};
+const states = {
+  unreviewed: "未確認",
+  modified: "修正済み",
+  confirmed: "確定",
+} as const;
+
+const itemStateTone = {
+  unreviewed: "caution",
+  modified: "info",
+  confirmed: "success",
+} as const;
+const requestStatusTone: Record<string, BadgeTone> = {
+  received: "neutral",
+  drafting: "info",
+  draft_failed: "warning",
+  reviewing: "caution",
+  confirmed: "success",
+};
+
+function formatHistoryDate(value: string): string {
+  return new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(value));
+}
+
+function ItemCard({
+  item,
+  effortVisible,
+  onItemEdit,
+  onItemConfirm,
+  onItemEffort,
+}: {
+  item: Item;
+  effortVisible: boolean;
+  onItemEdit: (itemId: string, content: string) => Promise<void>;
+  onItemConfirm: (itemId: string) => Promise<void>;
+  onItemEffort: (itemId: string, effortDays: number | null) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [content, setContent] = useState(item.content);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<FormFailure | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const submit = async (action: () => Promise<void>, closeEditor = false) => {
+    setPending(true);
+    setFailure(null);
+    setMessage(null);
+    try {
+      await action();
+      setMessage("保存しました");
+      if (closeEditor) setEditing(false);
+    } catch (error) {
+      setFailure({
+        message: error instanceof Error ? error.message : String(error),
+        rows: [],
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <article className="grid gap-3 rounded-md border border-border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Badge tone={itemStateTone[item.reviewStatus]} className="py-1">
+          {states[item.reviewStatus]}
+        </Badge>
+        <div className="flex gap-2">
+          {item.reviewStatus !== "confirmed" ? (
+            <button
+              type="button"
+              className="rounded-md border border-border px-3 py-1 text-sm"
+              onClick={() => setEditing((value) => !value)}
+            >
+              編集
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground"
+            disabled={pending || item.reviewStatus === "confirmed"}
+            onClick={() => void submit(() => onItemConfirm(item.id))}
+          >
+            確定
+          </button>
+        </div>
+      </div>
+      {editing ? (
+        <>
+          <Textarea
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+          />
+          <button
+            type="button"
+            className="w-fit rounded-md border border-border px-3 py-1 text-sm"
+            disabled={pending}
+            onClick={() =>
+              void submit(() => onItemEdit(item.id, content), true)
+            }
+          >
+            保存
+          </button>
+        </>
+      ) : (
+        <p className="whitespace-pre-wrap break-words">{item.content}</p>
+      )}
+      <FormStatus failure={failure} message={message} />
+      {effortVisible ? (
+        <label className="grid max-w-40 gap-1 text-sm">
+          工数（日）
+          <input
+            className="h-9 rounded-md border border-input px-2"
+            type="number"
+            min="0"
+            step="0.5"
+            value={item.effortDays ?? ""}
+            placeholder="未入力"
+            onChange={(event) =>
+              void submit(() =>
+                onItemEffort(
+                  item.id,
+                  event.target.value === "" ? null : Number(event.target.value),
+                ),
+              )
+            }
+          />
+          <span className="text-sm text-muted-foreground">
+            {item.effortDays === null ? "未入力" : `${item.effortDays}日`}
+          </span>
+        </label>
+      ) : null}
+      <div className="grid gap-2">
+        {item.sections.length === 0 ? (
+          <p className="text-sm text-muted-foreground">根拠資料なし</p>
+        ) : (
+          item.sections.map((section) => (
+            <div key={section.id} className="rounded-md bg-muted p-3 text-sm">
+              <p className="font-medium">{section.documentTitle}</p>
+              <p>{section.location}</p>
+              <p className="break-words">{section.body}</p>
+              {section.sourceUrl ? (
+                <a className="break-all underline" href={section.sourceUrl}>
+                  出典
+                </a>
+              ) : null}
+            </div>
+          ))
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function ChangeRequestView({
+  request,
+  onRerun,
+  onOutput,
+  assignees = [],
+  onAssign,
+  onItemEdit,
+  onItemConfirm,
+  onItemEffort,
+}: {
+  request: Request;
+  onRerun?: () => void;
+  onOutput?: () => void;
+  assignees?: { id: string; name: string }[];
+  onAssign?: (id: string | null) => void;
+  onItemEdit: (itemId: string, content: string) => Promise<void>;
+  onItemConfirm: (itemId: string) => Promise<void>;
+  onItemEffort: (itemId: string, effortDays: number | null) => Promise<void>;
+}) {
+  const confirmed =
+    request.items.length > 0 &&
+    request.items.every((item) => item.reviewStatus === "confirmed");
+  return (
+    <article className="grid gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">{request.title}</h1>
+          <div className="mt-2">
+            <MarkdownText source={request.body} />
+          </div>
+        </div>
+        <Badge
+          tone={requestStatusTone[request.status]}
+          className="py-1 text-sm"
+        >
+          {{
+            received: "受付",
+            drafting: "下書き作成中",
+            draft_failed: "下書き作成失敗",
+            reviewing: "整理中",
+            confirmed: "確定",
+          }[request.status] ?? request.status}
+        </Badge>
+      </div>
+      {request.assignedUserName !== undefined ? (
+        <label className="grid max-w-sm gap-1 text-sm">
+          担当者
+          <select
+            className="h-10 rounded-md border border-input px-3"
+            value={
+              assignees.find((item) => item.name === request.assignedUserName)
+                ?.id ?? ""
+            }
+            onChange={(event) => onAssign?.(event.target.value || null)}
+          >
+            <option value="">未設定</option>
+            {assignees.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {request.status === "draft_failed" ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="rounded-md border border-border px-3 py-2 text-sm"
+            onClick={onRerun}
+          >
+            再実行
+          </button>
+        </div>
+      ) : null}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground"
+          disabled={!confirmed}
+          onClick={onOutput}
+        >
+          出力
+        </button>
+      </div>
+      {categories.map(([category, label]) => (
+        <section key={category} className="grid gap-3">
+          <h2 className="text-lg font-semibold">{label}</h2>
+          {request.items
+            .filter((item) => item.category === category)
+            .map((item) => (
+              <ItemCard
+                key={item.id}
+                item={item}
+                effortVisible={request.effortVisible}
+                onItemEdit={onItemEdit}
+                onItemConfirm={onItemConfirm}
+                onItemEffort={onItemEffort}
+              />
+            ))}
+        </section>
+      ))}
+      <section className="grid gap-2">
+        <h2 className="text-lg font-semibold">履歴</h2>
+        {request.histories.length === 0 ? (
+          <p className="text-sm text-muted-foreground">履歴はありません</p>
+        ) : (
+          <ul className="grid gap-1 text-sm">
+            {request.histories.map((history) => (
+              <li key={`${history.occurredAt}-${history.action}`}>
+                {formatHistoryDate(history.occurredAt)} /{" "}
+                {history.userName ?? "システム"} /{" "}
+                {historyActionLabels[history.action]}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </article>
+  );
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mvp-change-request",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "APP_ORIGIN": "http://localhost:8787",
+    "DRAFTING_PROVIDER": "workers-ai"
+  },
+  "ai": { "binding": "AI", "remote": true },
+  "assets": {
+    "directory": "./dist/web",
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mvp-change-request",
+      "database_id": "NOT_PROVISIONED"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "mvp-change-request-files"
+    }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "DRAFT_QUEUE", "queue": "mvp-change-request-drafts" }
+    ],
+    "consumers": [
+      {
+        "queue": "mvp-change-request-drafts",
+        "max_retries": 0,
+        "max_batch_size": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "mvp-change-request",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "biome check src scripts .storybook vite.config.ts vitest.config.ts biome.json package.json tsconfig.web.json tsconfig.worker.json",
+    "format": "biome format --write src scripts .storybook vite.config.ts vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "seed:local": "node scripts/seedLocal.ts",
+    "start:local": "vite build && wrangler dev --config wrangler.local.jsonc --var ENVIRONMENT:local",
+    "build-storybook": "storybook build",
+    "prepare": "git config core.hooksPath .githooks",
+    "storybook": "storybook dev -p 6006"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "aws4fetch": "^1.0.20",
+    "@radix-ui/react-slot": "^1.5.5",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@storybook/react-vite": "^11.0.5",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "jsdom": "^31.3.0",
+    "storybook": "^11.0.5",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

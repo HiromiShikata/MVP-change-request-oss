@@ -1,0 +1,129 @@
+import { JSDOM } from "jsdom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const apiRequest = vi.hoisted(() => vi.fn());
+
+vi.mock("../../../shared/adapter/repository/apiClient", () => ({
+  apiRequest,
+}));
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "http://localhost/",
+});
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.window.document,
+  HTMLElement: dom.window.HTMLElement,
+  Node: dom.window.Node,
+  Event: dom.window.Event,
+});
+Object.defineProperty(globalThis, "navigator", {
+  configurable: true,
+  value: dom.window.navigator,
+});
+const { cleanup, fireEvent, render, screen, waitFor } = await import(
+  "@testing-library/react"
+);
+
+import { ChangeRequestView } from "./ChangeRequestView";
+
+const request = {
+  id: "request-a",
+  title: "依頼",
+  body: "本文",
+  status: "reviewing",
+  effortVisible: true,
+  items: [
+    {
+      id: "item-a",
+      category: "requirement" as const,
+      content: "現在の内容",
+      reviewStatus: "unreviewed" as const,
+      effortDays: null,
+      sections: [],
+    },
+  ],
+  histories: [],
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  apiRequest.mockResolvedValue(null);
+});
+
+afterEach(() => cleanup());
+
+describe("ChangeRequestView item action contract", () => {
+  it("delegates edit to the page and closes the editor after success", async () => {
+    const onItemEdit = vi.fn(async () => undefined);
+
+    render(
+      <ChangeRequestView
+        request={request}
+        onItemEdit={onItemEdit}
+        onItemConfirm={vi.fn(async () => undefined)}
+        onItemEffort={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "変更後の内容" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(onItemEdit).toHaveBeenCalledWith("item-a", "変更後の内容"),
+    );
+    expect(apiRequest).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("保存しました");
+  });
+
+  it("delegates confirmation and effort changes without making API calls", async () => {
+    const onItemConfirm = vi.fn(async () => undefined);
+    const onItemEffort = vi.fn(async () => undefined);
+
+    render(
+      <ChangeRequestView
+        request={request}
+        onItemEdit={vi.fn(async () => undefined)}
+        onItemConfirm={onItemConfirm}
+        onItemEffort={onItemEffort}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "2.5" },
+    });
+
+    await waitFor(() => {
+      expect(onItemConfirm).toHaveBeenCalledWith("item-a");
+      expect(onItemEffort).toHaveBeenCalledWith("item-a", 2.5);
+    });
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("shows a rejected action message in the form alert", async () => {
+    const onItemEdit = vi.fn(async () => {
+      throw new Error("保存に失敗しました");
+    });
+
+    render(
+      <ChangeRequestView
+        request={request}
+        onItemEdit={onItemEdit}
+        onItemConfirm={vi.fn(async () => undefined)}
+        onItemEffort={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "保存に失敗しました",
+    );
+  });
+});

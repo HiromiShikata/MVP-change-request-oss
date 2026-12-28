@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@import "./designTokens.css";
+
+/*
+ * 画面の色はすべてこのファイルの変数を経由する。値の出所は designTokens.css
+ * （デザインシステム案 1）で、役割の変数だけをここで対応付ける。
+ */
+:root {
+  --background: var(--color-role-bg);
+  --foreground: var(--color-role-text);
+  --primary: var(--color-role-primary);
+  --primary-foreground: var(--color-role-onprimary);
+  --secondary: var(--color-role-secondary);
+  --secondary-foreground: var(--color-role-onsecondary);
+  --accent: var(--color-role-surface);
+  --accent-foreground: var(--color-role-text);
+  --muted: var(--color-role-surface);
+  --muted-foreground: var(--color-role-muted);
+  --border: var(--color-role-line);
+  --input: var(--color-role-linestrong);
+  --ring: var(--color-role-secondary);
+  --scrim: color-mix(in srgb, var(--color-palette-ink-900) 40%, transparent);
+  --state-success: var(--color-palette-state-light-success);
+  --state-success-tint: var(--color-palette-state-light-success-tint);
+  --state-caution: var(--color-palette-state-light-caution);
+  --state-caution-tint: var(--color-palette-state-light-caution-tint);
+  --state-warning: var(--color-palette-state-light-warning);
+  --state-warning-tint: var(--color-palette-state-light-warning-tint);
+  --state-info: var(--color-palette-state-light-info);
+  --state-info-tint: var(--color-palette-state-light-info-tint);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-scrim: var(--scrim);
+  --color-state-success: var(--state-success);
+  --color-state-success-tint: var(--state-success-tint);
+  --color-state-caution: var(--state-caution);
+  --color-state-caution-tint: var(--state-caution-tint);
+  --color-state-warning: var(--state-warning);
+  --color-state-warning-tint: var(--state-warning-tint);
+  --color-state-info: var(--state-info);
+  --color-state-info-tint: var(--state-info-tint);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}

@@ -1,0 +1,214 @@
+import { createHash } from "node:crypto";
+import { extractText, getDocumentProxy } from "unpdf";
+import { type Actor, actorRequirePermission } from "../entity/actor";
+import { DomainError } from "../entity/domainError";
+import type { DocumentKind } from "./adapter-interface/draftingModel";
+import type { DocumentRepository } from "./adapter-interface/repository/documentRepository";
+import type { Dependencies } from "./dependencies";
+
+const repository = (dependencies: Dependencies): DocumentRepository =>
+  dependencies.documents;
+function decode(bytes: Uint8Array): string {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
+    return new TextDecoder("utf-8").decode(bytes.slice(3));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe)
+    return new TextDecoder("utf-16le").decode(bytes.slice(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff)
+    return new TextDecoder("utf-16be").decode(bytes.slice(2));
+  const prefix = new TextDecoder("ascii").decode(bytes.slice(0, 1000));
+  const charset = prefix.match(/<meta[^>]+charset=["']?([^\s"'>]+)/i)?.[1];
+  return new TextDecoder(charset ?? "utf-8", { fatal: false }).decode(bytes);
+}
+function splitText(text: string): Array<{ location: string; body: string }> {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const sections: Array<{ location: string; body: string }> = [];
+  const path: string[] = [];
+  let body: string[] = [];
+  const flush = () => {
+    const value = body.join("\n").trim();
+    if (value)
+      for (let offset = 0; offset < value.length; offset += 2000)
+        sections.push({
+          location: path.join(" / ") || "本文",
+          body: value.slice(offset, offset + 2000),
+        });
+    body = [];
+  };
+  for (const line of lines) {
+    const heading = line.match(/^(#{1,6})\s+(.+?)\s*$/);
+    if (!heading) {
+      body.push(line);
+      continue;
+    }
+    flush();
+    const level = heading[1]?.length ?? 1;
+    path.splice(level - 1);
+    path[level - 1] = heading[2] ?? "";
+    path.splice(level);
+  }
+  flush();
+  return sections;
+}
+async function convert(
+  bytes: Uint8Array,
+  fileName: string,
+): Promise<Array<{ location: string; body: string }>> {
+  const extension = fileName.toLowerCase().split(".").pop() ?? "";
+  if (
+    !["md", "markdown", "txt", "csv", "html", "htm", "pdf"].includes(
+      extension,
+    ) ||
+    bytes.length === 0
+  )
+    throw new Error("unreadable");
+  if (extension === "pdf") {
+    const pdf = await getDocumentProxy(bytes);
+    const extracted = await extractText(pdf);
+    return extracted.text.flatMap((page, index) =>
+      splitText(page).map((section) => ({
+        ...section,
+        location: `p.${index + 1}`,
+      })),
+    );
+  }
+  const text =
+    extension === "html" || extension === "htm"
+      ? decode(bytes)
+          .replace(
+            /<h([1-6])[^>]*>(.*?)<\/h\1>/gis,
+            (_, level, heading) =>
+              `${"#".repeat(Number(level))} ${heading.replace(/<[^>]+>/g, "")}\n`,
+          )
+          .replace(/<[^>]+>/g, " ")
+      : decode(bytes);
+  return splitText(text);
+}
+export async function documentCreate(
+  dependencies: Dependencies,
+  actor: Actor,
+  input: {
+    bytes: Uint8Array;
+    fileName: string;
+    title: string;
+    kind: DocumentKind;
+    sourceUrl: string | null;
+    customerSystemIds: string[];
+  },
+) {
+  const tenant = actorRequirePermission(actor, "document_management");
+  const storageBytes = new Uint8Array(input.bytes);
+  if (input.sourceUrl && !/^https?:\/\//i.test(input.sourceUrl))
+    throw new DomainError("invalid", "出典 URL が不正です");
+  if (storageBytes.byteLength > 10 * 1024 * 1024)
+    throw new DomainError("invalid", "ファイルが大きすぎます");
+  for (const systemId of input.customerSystemIds)
+    if (
+      !(await dependencies.customerSystems.customerAllowed(
+        tenant.tenantId,
+        actor.id,
+        systemId,
+        ["document_management"],
+      ))
+    )
+      throw new DomainError("forbidden", "顧客の範囲外です");
+  if (
+    input.customerSystemIds.length === 0 &&
+    !actor.isOwner &&
+    !(await dependencies.customerSystems.customerAllowed(
+      tenant.tenantId,
+      actor.id,
+      "",
+      ["document_management"],
+    ))
+  )
+    throw new DomainError("forbidden", "顧客を指定してください");
+  const sha256 = createHash("sha256").update(storageBytes).digest("hex");
+  const existing = await repository(dependencies).findByHash(
+    tenant.tenantId,
+    sha256,
+  );
+  if (existing) {
+    Object.defineProperty(existing, "duplicate", { value: true });
+    return existing;
+  }
+  let ingestStatus: "succeeded" | "failed" = "succeeded";
+  let ingestError: string | null = null;
+  let sections: Array<{ location: string; body: string }> = [];
+  try {
+    sections = await convert(storageBytes, input.fileName);
+    if (sections.length === 0) throw new Error("empty");
+  } catch {
+    ingestStatus = "failed";
+    ingestError = "ファイルを読み込めません";
+  }
+  const id = crypto.randomUUID();
+  await dependencies.files.put(
+    `documents/${tenant.tenantId}/${id}`,
+    input.bytes,
+  );
+  return repository(dependencies).create({
+    id,
+    tenantId: tenant.tenantId,
+    title: input.title,
+    kind: input.kind,
+    sourceUrl: input.sourceUrl,
+    sha256,
+    ingestStatus,
+    ingestError,
+    fileName: input.fileName,
+    createdAt: dependencies.now().toISOString(),
+    sections: sections.map((section) => ({
+      ...section,
+      id: crypto.randomUUID(),
+    })),
+    customerSystemIds: input.customerSystemIds,
+  });
+}
+export async function documentList(dependencies: Dependencies, actor: Actor) {
+  const tenant = actorRequirePermission(actor, "document_management");
+  return {
+    items: await repository(dependencies).list(tenant.tenantId, actor.id),
+  };
+}
+export async function documentGet(
+  dependencies: Dependencies,
+  actor: Actor,
+  id: string,
+) {
+  const tenant = actorRequirePermission(actor, "document_management");
+  const result = await repository(dependencies).get(
+    tenant.tenantId,
+    actor.id,
+    id,
+  );
+  if (!result) throw new DomainError("not_found", "資料が見つかりません");
+  return result;
+}
+export async function documentRelink(
+  dependencies: Dependencies,
+  actor: Actor,
+  id: string,
+  customerSystemIds: string[],
+) {
+  const tenant = actorRequirePermission(actor, "document_management");
+  for (const systemId of customerSystemIds)
+    if (
+      !(await dependencies.customerSystems.customerAllowed(
+        tenant.tenantId,
+        actor.id,
+        systemId,
+        ["document_management"],
+      ))
+    )
+      throw new DomainError("forbidden", "顧客の範囲外です");
+  if (!actor.isOwner && customerSystemIds.length === 0)
+    throw new DomainError("forbidden", "顧客を指定してください");
+  const result = await repository(dependencies).relink(
+    tenant.tenantId,
+    actor.id,
+    id,
+    customerSystemIds,
+  );
+  if (!result) throw new DomainError("not_found", "資料が見つかりません");
+  return result;
+}

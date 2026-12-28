@@ -1,0 +1,12 @@
+.env
+.env.*
+*.pem
+*.key
+*.jks
+*.keystore
+node_modules
+dist
+.wrangler
+.dev.vars
+coverage
+storybook-static/
