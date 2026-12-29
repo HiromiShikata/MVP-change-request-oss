@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/select";
 import { AppLink } from "../shared/adapter/presentation/AppLink";
 import { CheckboxGroup } from "../shared/adapter/presentation/CheckboxGroup";
 import { DataState } from "../shared/adapter/presentation/DataState";
+import { FileField } from "../shared/adapter/presentation/FileField";
 import { FormStatus } from "../shared/adapter/presentation/FormStatus";
 import { formSubmitHandler } from "../shared/adapter/presentation/formValues";
 import { MarkdownText } from "../shared/adapter/presentation/MarkdownText";
@@ -62,17 +63,13 @@ function DocumentForm({
       className="grid max-w-2xl gap-4"
       onSubmit={formSubmitHandler((data) => void mutation.submit(data))}
     >
-      <div className="grid gap-1.5">
-        <Label htmlFor="document-file">ファイル</Label>
-        <Input
-          id="document-file"
-          name="file"
-          type="file"
-          className="leading-10"
-          accept=".md,.markdown,.txt,.csv,.html,.htm,.pdf"
-          required={!document}
-        />
-      </div>
+      <FileField
+        id="document-file"
+        name="file"
+        label="ファイル"
+        accept=".md,.markdown,.txt,.csv,.html,.htm,.pdf"
+        required={!document}
+      />
       <div className="grid gap-1.5">
         <Label htmlFor="document-title">タイトル</Label>
         <Input
@@ -235,9 +232,9 @@ export function App({ actor }: { actor: Actor }) {
   }, [hash, hasMatchingSection]);
   if (actor.isSuperAdmin) return <p className="p-8">権限がありません</p>;
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 p-4 md:p-8">
-      <PageHeading title="資料">
-        {actorCanAccess(actor, "document_management") ? (
+    <>
+      <PageHeading title={isNew ? "資料の追加" : id ? "資料の詳細" : "資料"}>
+        {!id && !isNew && actorCanAccess(actor, "document_management") ? (
           <AppLink
             href="/documents/new"
             className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
@@ -296,6 +293,6 @@ export function App({ actor }: { actor: Actor }) {
         </ul>
       )}
       {saved ? <p role="status">保存しました</p> : null}
-    </main>
+    </>
   );
 }

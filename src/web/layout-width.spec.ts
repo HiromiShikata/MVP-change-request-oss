@@ -50,3 +50,52 @@ test("SystemForm displays the full system name at smartphone width", async ({
   expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
 });
+
+test("FileField aligns the button and status text at desktop width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/iframe.html?id=filefield--default&viewMode=story");
+  await page.waitForSelector("#storybook-root > *");
+  const fileButton = page.getByRole("button", { name: "ファイルを選択" });
+  const fileStatus = page.getByText("選択されていません");
+  const centers = await Promise.all(
+    [fileButton, fileStatus].map(async (element) => {
+      const box = await element.boundingBox();
+      if (box === null) {
+        throw new Error("Expected element bounding box");
+      }
+      return box.y + box.height / 2;
+    }),
+  );
+
+  const [fileButtonCenter, fileStatusCenter] = centers;
+  if (fileButtonCenter === undefined || fileStatusCenter === undefined) {
+    throw new Error("Expected both element centers");
+  }
+  expect(Math.abs(fileButtonCenter - fileStatusCenter)).toBeLessThanOrEqual(1);
+});
+
+test("AppLayout keeps the left menu in the viewport while scrolling a long page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/iframe.html?id=applayout--default&viewMode=story");
+  await page.waitForSelector("#storybook-root > *");
+  await page.locator("main").evaluate((main) => {
+    const longContent = document.createElement("div");
+    longContent.style.height = "2000px";
+    main.append(longContent);
+  });
+
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  const menuBox = await page.locator("aside").boundingBox();
+  if (menuBox === null) {
+    throw new Error("Expected the desktop left menu to be visible");
+  }
+  expect(menuBox.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox.y).toBeGreaterThanOrEqual(0);
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(800);
+});

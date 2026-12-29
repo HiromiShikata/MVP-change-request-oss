@@ -121,7 +121,7 @@ function parseBlocks(source: string): Block[] {
 
 export function MarkdownText({ source }: { source: string }) {
   return (
-    <div className="grid min-w-0 gap-2 break-words wrap-anywhere">
+    <div className="grid min-w-0 max-w-full gap-2 break-words wrap-anywhere [&>*]:min-w-0">
       {parseBlocks(source).map((block) => {
         const key = block.id;
         if (block.kind === "heading") {
@@ -133,7 +133,10 @@ export function MarkdownText({ source }: { source: string }) {
         }
         if (block.kind === "list") {
           return (
-            <ul key={key} className="grid list-disc gap-1 pl-5">
+            <ul
+              key={key}
+              className="grid min-w-0 max-w-full list-disc gap-1 pl-5 [&>li]:min-w-0 [&>li]:wrap-anywhere"
+            >
               {block.items.map((item) => (
                 <li key={item.id}>{renderInline(item.text)}</li>
               ))}
@@ -144,9 +147,9 @@ export function MarkdownText({ source }: { source: string }) {
           return (
             <pre
               key={key}
-              className="overflow-x-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-sm"
+              className="min-w-0 max-w-full overflow-x-auto rounded-md bg-muted p-3 text-sm"
             >
-              <code className="break-all">{block.text}</code>
+              <code className="whitespace-pre">{block.text}</code>
             </pre>
           );
         }

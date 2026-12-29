@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AppLink } from "../../../shared/adapter/presentation/AppLink";
+import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
 
 export type DocumentSectionCitationSection = {
   id: string;
@@ -27,7 +28,7 @@ export function DocumentSectionCitation({
       >
         <span>{section.documentTitle}</span> / <span>{section.location}</span>
       </AppLink>
-      <p className="wrap-anywhere whitespace-pre-wrap">{body}</p>
+      <MarkdownText source={body} />
       {hasOverflow ? (
         <button
           type="button"

@@ -41,13 +41,13 @@ export function UserInvitationAcceptForm({
       )}
     >
       <dl className="grid gap-1 rounded-md bg-muted p-3 text-sm">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <dt className="shrink-0 text-muted-foreground">テナント</dt>
           <dd>{invitation.tenantName}</dd>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <dt className="shrink-0 text-muted-foreground">メール</dt>
-          <dd className="break-all">{invitation.email}</dd>
+          <dd className="min-w-0 wrap-anywhere">{invitation.email}</dd>
         </div>
       </dl>
       <FormField label="氏名" name="name" defaultValue={invitation.name} />
