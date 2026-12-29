@@ -61,6 +61,10 @@ erDiagram
     User |o--o| TwoFactorCredential : enables
     User ||--o{ TwoFactorRecoveryCode : holds
     User ||--o{ TwoFactorLoginChallenge : issues
+    Tenant ||--o| SsoConfiguration : configures
+    User ||--o{ UserSsoIdentity : links
+    Tenant ||--o{ UserSsoIdentity : owns
+    Tenant ||--o{ SsoSignInAttempt : scopes
     Tenant ||--o{ AuditLog : records
     User |o--o{ AuditLog : acts
     User ||--o{ UserConsent : consents
@@ -204,6 +208,30 @@ erDiagram
         string codeHash "SHA-256 のハッシュだけを保存"
         datetime usedAt
     }
+    SsoConfiguration {
+        string tenantId
+        string issuer
+        string clientId
+        string allowedEmailDomains
+        boolean enabled
+        datetime updatedAt
+    }
+    UserSsoIdentity {
+        string tenantId
+        string userId
+        string issuer
+        string subject
+        datetime linkedAt
+    }
+    SsoSignInAttempt {
+        string stateHash
+        string tenantId
+        string nonce
+        string codeVerifier
+        datetime expiresAt
+        datetime consumedAt
+        datetime createdAt
+    }
     TwoFactorLoginChallenge {
         string tokenHash "SHA-256 のハッシュだけを保存"
         datetime expiresAt
@@ -245,6 +273,9 @@ erDiagram
 - Subscription: テナントの月額契約。状態は初回支払い待ち、利用中、支払い失敗による停止、期間末解約予約、終了です。初回支払いの通知で直ちに利用可能になり、更新失敗で停止し、後の成功通知で復旧します。解約予約中は支払い済み期間の末まで利用でき、末日に終了します。支払い済み期間の返金はありません。支払い成功の通知は支払われたプランを持ち、契約のプランはそれに合わせます。同じ通知の再送と古い通知は無視します。
 - Subscription のない Tenant は従来どおり利用できます。停止中と終了後は Owner だけが請求情報とデータエクスポートにアクセスでき、その他の利用は拒否します。ユーザー数が上限に達すると追加・招待だけを拒否し、既存ユーザーは利用できます。月間 AI 下書き数が上限に達すると次回更新日まで AI 下書きだけを停止します。件数は契約期間単位で数えます。
 - 契約終了後 90 日間は Owner がテナントデータを全件エクスポートできます。終了からちょうど 90 日後に削除期限となり、期限に達したテナントの全データを削除します。削除失敗があっても他のテナントの処理を続け、失敗を報告します。
+- SsoConfiguration: テナントごとの OpenID Connect 設定。クライアント秘密は暗号化値を保持し、表示しません。
+- UserSsoIdentity: 利用者と issuer・subject の紐付け。
+- SsoSignInAttempt: state、nonce、PKCE 検証値を持つ期限付き一回限りの SSO 試行。
 - User: ログインする利用者。SuperAdmin は Tenant に属さないため tenantId が空です。
 - UserInvitation: Owner またはユーザーを招待する権限を持つユーザーが発行する、期限付きのアカウント発行の招待です。
 - Role: 権限範囲の束。SuperAdmin と Owner は fixed が真で、削除できません。
@@ -289,6 +320,9 @@ erDiagram
 - 誤ったコードの回数が 5 回に達すると、その設定は 15 分間コードを受け付けません。
 - 二つ目の確認が済むまでセッションは発行されません。二要素認証を有効にしていない利用者のログインは従来どおりです。
 - 監査ログを読めるのは Owner だけで、読めるのは自分のテナントの記録だけです。期間は開始を含み終了を含まない UTC で指定し、利用者と操作で絞り、件数で区切って表示します。
+- 回復コードで二要素認証を無効化でき、使ったコードは消費します。誤った回復コードは同じロック回数に数えます。
+- SSO は issuer を https に限定し、PKCE S256、state、nonce、期限付き一回限りの試行を使います。初回は同じテナントの有効な利用者だけを検証済みメールアドレスで結び、以後は issuer と subject で結びます。有効な二要素認証があれば二つ目の確認を要求します。
+- SSO の監査操作は `sso.configure` と `sso.sign_in` です。
 - 監査ログの操作の種類（AuditOperation）は、データを変える操作と、ログインの成否です。操作の一覧は `AUDIT_OPERATIONS` が決めます。
 - SignUpApplication.status: 確認待ち（pending）、確認済み（confirmed）。確認済みの申込みは、同じ token では再び確認できません（使用済み）。token は発行から 24 時間で期限切れとなり、期限後も確認待ちのまま残るため、確認メールを再送して新しい token で確認できます。再送するたびに古い token は使えなくなります。
 - SignUpApplication.status: 確認待ち（pending）、確認済み（confirmed）。確認済みの申込みは、同じ token では再び確認できません（使用済み）。申込みの status を先に確認することは保証ではなく、`complete` の pending から confirmed への原子的な条件付き遷移が保証です。`complete` はこの呼び出しで遷移できたときだけ `completed` を返し、同時実行された 2 回目の確認には `already_confirmed` を返すため、確認結果は `already_used` になります。確認が済んだときは、テナント、Owner、同意の記録と、プラン small で初回支払い待ち（`awaiting_first_payment`）の Subscription を、この `complete` の同じ原子的な処理で保存します。Subscription だけが保存されたり、Subscription のないテナントが申込みの確認から作られたりすることはありません。token は発行から 24 時間で期限切れとなり、期限後も確認待ちのまま残るため、確認メールを再送して新しい token で確認できます。申込みの再申請や再送は、`replaceToken` と `savePending` の契約として以前の token を無効にし、以前の token では確認できなくなります。

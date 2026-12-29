@@ -42,10 +42,13 @@ async function applyMigrations(database: D1Database): Promise<void> {
     const source = removeSqlComments(
       await readFile(new URL(migrationName, migrationDirectory), "utf8"),
     );
-    for (const statement of source.split(";").map((part) => part.trim())) {
-      if (statement) {
-        await database.prepare(statement).run();
-      }
+    const statements = source
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((statement) => database.prepare(statement));
+    if (statements.length > 0) {
+      await database.batch(statements);
     }
   }
 }
@@ -56,10 +59,11 @@ async function resetDatabase(database: D1Database): Promise<void> {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'permission_scopes' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'document_section_search_%' AND name NOT LIKE '_cf_%' ORDER BY rowid DESC",
     )
     .all<{ name: string }>();
-  for (const table of tables.results) {
-    await database
-      .prepare(`DELETE FROM "${table.name.replaceAll('"', '""')}"`)
-      .run();
+  const statements = tables.results.map((table) =>
+    database.prepare(`DELETE FROM "${table.name.replaceAll('"', '""')}"`),
+  );
+  if (statements.length > 0) {
+    await database.batch(statements);
   }
 }
 

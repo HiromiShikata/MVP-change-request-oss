@@ -1,0 +1,23 @@
+import type { OpenIdConnectProvider } from "./adapter-interface/openIdConnectProvider";
+import type { AuditLogRepository } from "./adapter-interface/repository/auditLogRepository";
+import type { SessionRepository } from "./adapter-interface/repository/sessionRepository";
+import type { SsoConfigurationRepository } from "./adapter-interface/repository/ssoConfigurationRepository";
+import type { SsoSignInAttemptRepository } from "./adapter-interface/repository/ssoSignInAttemptRepository";
+import type { TwoFactorCredentialRepository } from "./adapter-interface/repository/twoFactorCredentialRepository";
+import type { TwoFactorLoginChallengeRepository } from "./adapter-interface/repository/twoFactorLoginChallengeRepository";
+import type { UserRepository } from "./adapter-interface/repository/userRepository";
+import type { UserSsoIdentityRepository } from "./adapter-interface/repository/userSsoIdentityRepository";
+import type { SsoClientSecretSealer } from "./adapter-interface/ssoClientSecretSealer";
+export type SsoDependencies = {
+  users: Pick<UserRepository, "findById" | "findByEmail">;
+  sessions: Pick<SessionRepository, "create" | "findActorByUserId">;
+  twoFactorCredentials: Pick<TwoFactorCredentialRepository, "findByUserId">;
+  twoFactorLoginChallenges: Pick<TwoFactorLoginChallengeRepository, "create">;
+  ssoConfigurations: SsoConfigurationRepository;
+  ssoSignInAttempts: SsoSignInAttemptRepository;
+  userSsoIdentities: UserSsoIdentityRepository;
+  ssoClientSecretSealer: SsoClientSecretSealer;
+  openIdConnectProvider: OpenIdConnectProvider;
+  auditLogs: AuditLogRepository;
+  now: () => Date;
+};

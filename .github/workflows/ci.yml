@@ -32,3 +32,35 @@ jobs:
         if: github.event_name == 'push'
       - run: npm run build
       - run: npm run build-storybook
+      - name: Detect layout test changes
+        id: layout-changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git diff --name-only "origin/$BASE_REF...HEAD" > changed-files
+          elif git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            git diff --name-only "$BEFORE_SHA..HEAD" > changed-files
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -Eq '^(src/web/|\.storybook/|playwright\.config\.ts$|scripts/serve-storybook-static\.mjs$|package\.json$|package-lock\.json$|\.github/workflows/ci\.yml$)' changed-files; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache@v4
+        id: playwright-cache
+        if: steps.layout-changes.outputs.run == 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+        if: steps.layout-changes.outputs.run == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      - run: npx playwright install-deps chromium
+        if: steps.layout-changes.outputs.run == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+      - run: npm run test:layout
+        if: steps.layout-changes.outputs.run == 'true'

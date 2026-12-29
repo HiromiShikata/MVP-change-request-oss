@@ -5,6 +5,8 @@ export const AUDIT_OPERATIONS = [
   "two_factor.setup",
   "two_factor.confirm",
   "two_factor.disable",
+  "sso.configure",
+  "sso.sign_in",
   "tenant.create",
   "tenant.status_update",
   "tenant.settings_update",

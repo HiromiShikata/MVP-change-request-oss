@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -7,6 +7,7 @@ import { CheckboxGroup } from "../shared/adapter/presentation/CheckboxGroup";
 import { DataState } from "../shared/adapter/presentation/DataState";
 import { FormStatus } from "../shared/adapter/presentation/FormStatus";
 import { formSubmitHandler } from "../shared/adapter/presentation/formValues";
+import { MarkdownText } from "../shared/adapter/presentation/MarkdownText";
 import { PageHeading } from "../shared/adapter/presentation/PageHeading";
 import { apiRequest } from "../shared/adapter/repository/apiClient";
 import { useMutation } from "../shared/adapter/repository/useMutation";
@@ -128,7 +129,7 @@ function DocumentForm({
   );
 }
 
-function DocumentDetail({
+export function DocumentDetail({
   document,
   systems,
   reload,
@@ -198,12 +199,11 @@ function DocumentDetail({
           document.sections?.map((section) => (
             <article
               key={section.id}
+              id={`section-${section.id}`}
               className="min-w-0 rounded-md border border-border p-3"
             >
               <h4 className="font-medium">{section.location}</h4>
-              <p className="whitespace-pre-wrap wrap-anywhere text-sm">
-                {section.body}
-              </p>
+              <MarkdownText source={section.body} />
             </article>
           ))
         )}
@@ -221,6 +221,18 @@ export function App({ actor }: { actor: Actor }) {
   const document = documents.data?.items.find((item) => item.id === id);
   const detail = useResource<Document>(id ? `/api/documents/${id}` : null);
   const [saved, setSaved] = useState(false);
+  const hash = window.location.hash;
+  const hasMatchingSection = Boolean(
+    document &&
+      detail.data?.sections?.some(
+        (section) => `section-${section.id}` === hash.slice(1),
+      ),
+  );
+  useEffect(() => {
+    if (!hasMatchingSection) return;
+    const element = window.document.getElementById(hash.slice(1));
+    element?.scrollIntoView?.({ block: "start" });
+  }, [hash, hasMatchingSection]);
   if (actor.isSuperAdmin) return <p className="p-8">権限がありません</p>;
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-6 p-4 md:p-8">
