@@ -107,6 +107,24 @@ describe("credential attempt limit", () => {
     expect(response?.status).toBe(429);
   });
 
+  it("checks the address limit before the pair limit for a login request", async () => {
+    const order: string[] = [];
+    const tagged = (name: string): AttemptLimiter => ({
+      limit: async () => {
+        order.push(name);
+        return { success: true };
+      },
+    });
+    await credentialAttemptRejection(
+      requestOf("POST", "/api/auth/login", {
+        email: "user@example.com",
+        password: "x",
+      }),
+      { pair: tagged("pair"), address: tagged("address") },
+    );
+    expect(order).toEqual(["address", "pair"]);
+  });
+
   it("rejects a password reset request with 429 when the pair limiter denies", async () => {
     const response = await credentialAttemptRejection(
       requestOf("POST", "/api/auth/password-reset", {
