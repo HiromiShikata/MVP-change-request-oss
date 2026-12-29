@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const screens = [
   {
@@ -98,4 +98,117 @@ test("AppLayout keeps the left menu in the viewport while scrolling a long page"
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
   expect(menuBox.y).toBeGreaterThanOrEqual(0);
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(800);
+});
+
+type StorybookChannelGlobal = {
+  __STORYBOOK_ADDONS_CHANNEL__?: {
+    emit: (eventName: string, payload: unknown) => void;
+  };
+};
+
+async function renderStoryWithArgs(
+  page: Page,
+  storyId: string,
+  updatedArgs: Record<string, unknown>,
+  expectedText: string,
+): Promise<void> {
+  await page.goto(`/iframe.html?id=${storyId}&viewMode=story`);
+  await page.waitForSelector("#storybook-root > *");
+  await page.evaluate(
+    ({ storyId, updatedArgs }) => {
+      const channel = (globalThis as unknown as StorybookChannelGlobal)
+        .__STORYBOOK_ADDONS_CHANNEL__;
+      if (channel === undefined) {
+        throw new Error("Expected the Storybook addons channel");
+      }
+      channel.emit("updateStoryArgs", { storyId, updatedArgs });
+    },
+    { storyId, updatedArgs },
+  );
+  await expect(page.locator("#storybook-root")).toContainText(expectedText);
+}
+
+test("MarkdownText scrolls a long code line inside its code block at 390px", async ({
+  page,
+}) => {
+  const longCodeLine = `const placeholder = "${"a".repeat(160)}";`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await renderStoryWithArgs(
+    page,
+    "markdowntext--document",
+    { source: `Example:\n\n\`\`\`\n${longCodeLine}\n\`\`\`` },
+    "const placeholder",
+  );
+  const codeBlock = page.locator("#storybook-root pre");
+  await expect(codeBlock).toHaveCount(1);
+
+  const pageWidths = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+  }));
+  expect(pageWidths.scrollWidth).toBeLessThanOrEqual(pageWidths.viewportWidth);
+
+  const box = await codeBlock.boundingBox();
+  if (box === null) {
+    throw new Error("Expected the code block bounding box");
+  }
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+
+  const scrolling = await codeBlock.evaluate((element) => {
+    const overflowX = getComputedStyle(element).overflowX;
+    const scrollWidth = element.scrollWidth;
+    const clientWidth = element.clientWidth;
+    element.scrollLeft = scrollWidth;
+    return {
+      overflowX,
+      scrollWidth,
+      clientWidth,
+      scrolledLeft: element.scrollLeft,
+    };
+  });
+  expect(scrolling.overflowX).toBe("auto");
+  expect(scrolling.scrollWidth).toBeGreaterThan(scrolling.clientWidth);
+  expect(scrolling.scrolledLeft).toBeGreaterThan(0);
+});
+
+test("UserInvitationAcceptForm wraps a long invitation e-mail address at 390px", async ({
+  page,
+}) => {
+  const email =
+    "invitee.with.a.long.local.part.for.layout.check@mail.example.test";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await renderStoryWithArgs(
+    page,
+    "userinvitationacceptform--default",
+    {
+      invitation: {
+        email,
+        name: "Staff A",
+        tenantName: "Example Co., Ltd.",
+      },
+    },
+    email,
+  );
+  const emailElement = page
+    .locator("#storybook-root dd")
+    .filter({ hasText: email });
+  await expect(emailElement).toHaveCount(1);
+
+  const pageWidths = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+  }));
+  expect(pageWidths.scrollWidth).toBeLessThanOrEqual(pageWidths.viewportWidth);
+
+  const box = await emailElement.boundingBox();
+  if (box === null) {
+    throw new Error("Expected the e-mail bounding box");
+  }
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+
+  const clipping = await emailElement.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(clipping.scrollWidth).toBeLessThanOrEqual(clipping.clientWidth);
 });
