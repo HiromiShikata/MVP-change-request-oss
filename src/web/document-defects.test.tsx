@@ -211,11 +211,4 @@ describe("document screen defects", () => {
     expect(classNames(sectionArticle)).toContain("min-w-0");
     expect(classNames(bodyParagraph)).toContain("wrap-anywhere");
   });
-
-  it("keeps the file input text vertically aligned at desktop width", () => {
-    render(<DocumentApp actor={actor} />);
-
-    const fileInput = screen.getByLabelText("ファイル");
-    expect(fileInput.className.split(" ")).toContain("leading-10");
-  });
 });

@@ -46,6 +46,12 @@ export function TenantSettingsForm({
         defaultValue={settings.aiModel ?? ""}
         required={false}
       />
+      <p className="text-sm text-muted-foreground">
+        標準の設定（Workers AI）: 入力は使わず、Llama 3.3
+        70B（初期設定）を使います
+        <br />
+        Anthropic の設定で空欄: Claude Sonnet 5.6（claude-sonnet-5-6）
+      </p>
       <FormField
         label="月間の利用上限（回）"
         name="monthlyUsageLimit"
@@ -53,6 +59,11 @@ export function TenantSettingsForm({
         defaultValue={settings.monthlyUsageLimit?.toString() ?? ""}
         required={false}
       />
+      <p className="text-sm text-muted-foreground">
+        空欄・0: 上限なし
+        <br />
+        毎月1日 午前9時（日本時間）に数え直し
+      </p>
       <FormStatus failure={failure} message={message} />
       <Button type="submit" disabled={pending} className="justify-self-start">
         保存

@@ -222,7 +222,7 @@ export function AppLayout({
         </div>
       ) : null}
       <div className="flex">
-        <aside className="hidden min-h-[calc(100vh-3.5rem)] w-56 shrink-0 border-r border-border md:block">
+        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] max-h-[calc(100vh-3.5rem)] w-56 shrink-0 self-start overflow-y-auto border-r border-border md:block">
           <SidebarItems actor={actor} pathname={pathname} onSelect={close} />
         </aside>
         {open === "navigation" ? (

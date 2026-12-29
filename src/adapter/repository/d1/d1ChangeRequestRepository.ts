@@ -452,7 +452,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     if (!row.systemId)
       return !!(await this.database
         .prepare(
-          "SELECT 1 FROM users u WHERE u.id=? AND u.tenant_id=? AND (u.is_super_admin=0) AND (EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.fixed=1) OR NOT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=u.id AND rp.permission_code IN ('change_request_intake','draft_review','estimate_management') AND EXISTS(SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id))))",
+          "SELECT 1 FROM users u WHERE u.id=? AND u.tenant_id=? AND (u.is_super_admin=0) AND (EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.fixed=1) OR NOT EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=u.id AND rp.permission_code IN ('change_request_intake','draft_review','estimate_management') AND EXISTS(SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))",
         )
         .bind(actorId, tenantId)
         .first());

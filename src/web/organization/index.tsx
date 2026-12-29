@@ -97,7 +97,15 @@ export function FileImportPage({ actor }: { actor: Actor }) {
       {actor.isOwner ? (
         <FileImportForm
           title="組織"
-          columns="code,name"
+          columns={[
+            {
+              name: "code",
+              description:
+                "組織コード（同じファイル内で重複不可。登録済みなら組織名を更新）",
+              required: "必須",
+            },
+            { name: "name", description: "組織名", required: "必須" },
+          ]}
           pending={organizations.pending}
           failure={organizations.failure}
           message={organizations.message}
@@ -106,7 +114,19 @@ export function FileImportPage({ actor }: { actor: Actor }) {
       ) : null}
       <FileImportForm
         title="ユーザー"
-        columns="email,name,organization_code"
+        columns={[
+          {
+            name: "email",
+            description: "メールアドレス（同じファイル内で重複不可）",
+            required: "必須",
+          },
+          { name: "name", description: "氏名", required: "必須" },
+          {
+            name: "organization_code",
+            description: "所属する組織のコード（登録済みの組織コード。空欄可）",
+            required: "任意・空欄可（列は必要）",
+          },
+        ]}
         pending={users.pending}
         failure={users.failure}
         message={users.message}

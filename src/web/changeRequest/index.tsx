@@ -165,9 +165,11 @@ export function App({ actor }: { actor: Actor }) {
   };
   if (actor.isSuperAdmin) return <p className="p-8">権限がありません</p>;
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 p-4 md:p-8">
-      <PageHeading title="改修依頼">
-        {actorCanAccess(actor, "change_request_intake") ? (
+    <>
+      <PageHeading
+        title={isNew ? "改修依頼の作成" : id ? "改修依頼の詳細" : "改修依頼"}
+      >
+        {!id && !isNew && actorCanAccess(actor, "change_request_intake") ? (
           <AppLink
             href="/change-requests/new"
             className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
@@ -261,6 +263,6 @@ export function App({ actor }: { actor: Actor }) {
           ))}
         </ul>
       )}
-    </main>
+    </>
   );
 }

@@ -92,6 +92,25 @@ describe("DocumentSectionCitation", () => {
     ).toBe(true);
   });
 
+  it("renders the body excerpt as formatted Markdown", () => {
+    render(
+      <DocumentSectionCitation
+        section={{
+          ...section,
+          body: "# Heading\n\n[![Test](https://img.example.test/b.svg)](https://ci.example.test/run)\n\n**bold**",
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Heading" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Test" }).getAttribute("href"),
+    ).toBe("https://ci.example.test/run");
+    expect(screen.getByText("bold").tagName).toBe("STRONG");
+    expect(document.body.textContent).not.toContain("[![Test]");
+    expect(document.body.textContent).not.toContain("**bold**");
+  });
+
   it.each([
     { body: "a".repeat(200), buttonCount: 0 },
     { body: "a".repeat(201), buttonCount: 1 },
