@@ -91,7 +91,9 @@ describe("credential attempt limit", () => {
       address,
     });
     expect(result).toBeNull();
-    expect([...pair.keys, ...address.keys]).toEqual(expectedKeys);
+    expect([...pair.keys, ...address.keys].sort()).toEqual(
+      [...expectedKeys].sort(),
+    );
   });
 
   it("rejects with 429 when the pair limiter denies, before any password check", async () => {

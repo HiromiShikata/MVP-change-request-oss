@@ -59,6 +59,12 @@ export async function credentialAttemptRejection(
   );
   if (entry === null) return null;
   const address = clientAddressOf(request);
+  if (limiters.address) {
+    const byAddress = await limiters.address.limit({
+      key: JSON.stringify([address]),
+    });
+    if (!byAddress.success) return limitedResponse();
+  }
   if ((entry === "login" || entry === "passwordReset") && limiters.pair) {
     const email = await loginEmailOf(request);
     if (email !== null) {
@@ -67,12 +73,6 @@ export async function credentialAttemptRejection(
       });
       if (!pair.success) return limitedResponse();
     }
-  }
-  if (limiters.address) {
-    const byAddress = await limiters.address.limit({
-      key: JSON.stringify([address]),
-    });
-    if (!byAddress.success) return limitedResponse();
   }
   return null;
 }
