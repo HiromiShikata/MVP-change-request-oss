@@ -52,6 +52,13 @@ function invitationLookupRequest(address: string, token: string): Request {
   });
 }
 
+async function startInFirstHalfOfWindow(): Promise<void> {
+  const elapsed = Date.now() % 60000;
+  if (elapsed > 30000) {
+    await new Promise((resolve) => setTimeout(resolve, 60000 - elapsed));
+  }
+}
+
 async function statusesOf(
   count: number,
   requestOf: (index: number) => Request,
@@ -99,6 +106,7 @@ describe("credential attempt limit with the bindings declared in wrangler.jsonc"
   });
 
   it("the pair binding allows 10 units per address and email, and denies the next login", async () => {
+    await startInFirstHalfOfWindow();
     const limiter = platform.env.CREDENTIAL_PAIR_RATE_LIMITER as Limiter;
     const key = JSON.stringify(["198.51.100.101", email]);
     expect((await limiter.limit({ key, delta: 10 })).success).toBe(true);
@@ -110,6 +118,7 @@ describe("credential attempt limit with the bindings declared in wrangler.jsonc"
   });
 
   it("the address binding allows 60 units per address, and denies the next invitation lookup", async () => {
+    await startInFirstHalfOfWindow();
     const limiter = platform.env.CREDENTIAL_IP_RATE_LIMITER as Limiter;
     const key = JSON.stringify(["198.51.100.102"]);
     expect((await limiter.limit({ key, delta: 60 })).success).toBe(true);

@@ -126,7 +126,10 @@ describe("credential attempt limit in the worker", { timeout: 60000 }, () => {
   it("a denied address limit answers 429 before the invitation token is matched", async () => {
     const response = await handleRequest(
       invitationLookupRequest(),
-      envWith({ CREDENTIAL_IP_RATE_LIMITER: denying }),
+      envWith({
+        CREDENTIAL_PAIR_RATE_LIMITER: allowing,
+        CREDENTIAL_IP_RATE_LIMITER: denying,
+      }),
     );
     expect(response.status).toBe(429);
   });

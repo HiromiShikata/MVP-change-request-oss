@@ -138,7 +138,7 @@ describe("credential attempt limit", () => {
   it("rejects with 429 when only the address limiter denies", async () => {
     const response = await credentialAttemptRejection(
       requestOf("GET", "/api/invitations/token-value"),
-      { address: recordingLimiter(false) },
+      { pair: recordingLimiter(true), address: recordingLimiter(false) },
     );
     expect(response?.status).toBe(429);
   });

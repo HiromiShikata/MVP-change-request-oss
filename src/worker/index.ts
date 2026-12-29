@@ -44,6 +44,7 @@ export interface Env {
   DRAFT_QUEUE: Queue;
   CREDENTIAL_PAIR_RATE_LIMITER?: AttemptLimiter;
   CREDENTIAL_IP_RATE_LIMITER?: AttemptLimiter;
+  CREDENTIAL_ATTEMPT_LIMIT?: string;
   AI?: WorkersAiBinding;
   DRAFTING_PROVIDER?: string;
   WORKERS_AI_DRAFTING_MODEL?: string;
@@ -121,10 +122,15 @@ export async function handleRequest(
     return env.ASSETS.fetch(request);
   }
   try {
-    const rejection = await credentialAttemptRejection(request, {
-      pair: env.CREDENTIAL_PAIR_RATE_LIMITER,
-      address: env.CREDENTIAL_IP_RATE_LIMITER,
-    });
+    const rejection = await credentialAttemptRejection(
+      request,
+      env.CREDENTIAL_ATTEMPT_LIMIT === "disabled"
+        ? "disabled"
+        : {
+            pair: env.CREDENTIAL_PAIR_RATE_LIMITER,
+            address: env.CREDENTIAL_IP_RATE_LIMITER,
+          },
+    );
     if (rejection) return rejection;
     return await routeRequest({
       request,

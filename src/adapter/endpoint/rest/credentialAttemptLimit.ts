@@ -41,6 +41,17 @@ async function loginEmailOf(request: Request): Promise<string | null> {
     : null;
 }
 
+function unavailableResponse(): Response {
+  return responseJson(
+    {
+      error:
+        "サービスを一時的に利用できません。しばらく待ってから再度お試しください",
+    },
+    503,
+    { "retry-after": "60" },
+  );
+}
+
 function limitedResponse(): Response {
   return responseJson(
     { error: "試行回数が多すぎます。しばらく待ってから再度お試しください" },
@@ -51,21 +62,24 @@ function limitedResponse(): Response {
 
 export async function credentialAttemptRejection(
   request: Request,
-  limiters: CredentialAttemptLimiters,
+  limiters: CredentialAttemptLimiters | "disabled",
 ): Promise<Response | null> {
-  const entry = credentialEntryOf(
-    request.method,
-    new URL(request.url).pathname,
-  );
+  if (limiters === "disabled") return null;
+  const pathname = new URL(request.url).pathname;
+  const entry = credentialEntryOf(request.method, pathname);
   if (entry === null) return null;
-  const address = clientAddressOf(request);
-  if (limiters.address) {
-    const byAddress = await limiters.address.limit({
-      key: JSON.stringify([address]),
-    });
-    if (!byAddress.success) return limitedResponse();
+  if (!limiters.pair || !limiters.address) {
+    console.error(
+      `credential attempt limit bindings are missing; refused ${request.method} ${pathname}`,
+    );
+    return unavailableResponse();
   }
-  if ((entry === "login" || entry === "passwordReset") && limiters.pair) {
+  const address = clientAddressOf(request);
+  const byAddress = await limiters.address.limit({
+    key: JSON.stringify([address]),
+  });
+  if (!byAddress.success) return limitedResponse();
+  if (entry === "login" || entry === "passwordReset") {
     const email = await loginEmailOf(request);
     if (email !== null) {
       const pair = await limiters.pair.limit({
