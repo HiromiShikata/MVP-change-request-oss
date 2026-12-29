@@ -68,12 +68,15 @@ describe("credential attempt limit", () => {
       expectedKeys: [JSON.stringify([clientAddress])],
     },
     {
-      name: "password reset request is not a credential entry",
+      name: "password reset request counts the address and email pair and the address",
       request: () =>
         requestOf("POST", "/api/auth/password-reset", {
-          email: "user@example.com",
+          email: " User@Example.com ",
         }),
-      expectedKeys: [],
+      expectedKeys: [
+        JSON.stringify([clientAddress, "user@example.com"]),
+        JSON.stringify([clientAddress]),
+      ],
     },
     {
       name: "an authenticated route is not limited here",
@@ -96,6 +99,16 @@ describe("credential attempt limit", () => {
       requestOf("POST", "/api/auth/login", {
         email: "user@example.com",
         password: "x",
+      }),
+      { pair: recordingLimiter(false), address: recordingLimiter(true) },
+    );
+    expect(response?.status).toBe(429);
+  });
+
+  it("rejects a password reset request with 429 when the pair limiter denies", async () => {
+    const response = await credentialAttemptRejection(
+      requestOf("POST", "/api/auth/password-reset", {
+        email: "user@example.com",
       }),
       { pair: recordingLimiter(false), address: recordingLimiter(true) },
     );

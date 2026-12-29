@@ -94,6 +94,24 @@ describe("credential attempt limit in the worker", { timeout: 60000 }, () => {
     );
   });
 
+  it("a denied pair limit answers 429 for a password reset request", async () => {
+    const response = await handleRequest(
+      new Request(`${origin}/api/auth/password-reset`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.10",
+        },
+        body: JSON.stringify({ email }),
+      }),
+      envWith({
+        CREDENTIAL_PAIR_RATE_LIMITER: denying,
+        CREDENTIAL_IP_RATE_LIMITER: allowing,
+      }),
+    );
+    expect(response.status).toBe(429);
+  });
+
   it("a denied address limit answers 429 before the invitation token is matched", async () => {
     const response = await handleRequest(
       invitationLookupRequest(),
