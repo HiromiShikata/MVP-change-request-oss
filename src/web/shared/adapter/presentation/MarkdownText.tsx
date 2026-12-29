@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 const inlinePattern =
-  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))|(https?:\/\/[^\s<>()、。]+)/g;
+  /(\[!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)\]\((https:\/\/[^\s)]+)\))|(!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\))|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))|(https?:\/\/[^\s<>()、。]+)/g;
 
 function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -11,7 +11,27 @@ function renderInline(text: string): ReactNode[] {
     if (start > cursor) nodes.push(text.slice(cursor, start));
     const token = match[0];
     const key = `${start}-${token}`;
-    if (token.startsWith("`")) {
+    if (token.startsWith("[![")) {
+      const badge = token.match(
+        /^\[!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)\]\((https:\/\/[^\s)]+)\)$/,
+      );
+      if (badge) {
+        nodes.push(
+          <a key={key} className="break-all underline" href={badge[3]}>
+            {badge[1]}
+          </a>,
+        );
+      }
+    } else if (token.startsWith("![")) {
+      const image = token.match(/^!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)$/);
+      if (image) {
+        nodes.push(
+          <span key={key} className="break-all">
+            {image[1]}
+          </span>,
+        );
+      }
+    } else if (token.startsWith("`")) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
     } else if (token.startsWith("**")) {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
@@ -53,13 +73,16 @@ function parseBlocks(source: string): Block[] {
   while (index < lines.length) {
     const line = lines[index] ?? "";
     const id = `line-${index}`;
+    const fenceMatch = line.match(/^(\s*)```/);
     if (line.trim() === "") {
       index += 1;
-    } else if (line.startsWith("```")) {
+    } else if (fenceMatch) {
       const code: string[] = [];
+      const indentationLength = fenceMatch[1]?.length ?? 0;
+      const indentationPattern = new RegExp(`^ {0,${indentationLength}}`);
       index += 1;
-      while (index < lines.length && !(lines[index] ?? "").startsWith("```")) {
-        code.push(lines[index] ?? "");
+      while (index < lines.length && !/^\s*```/.test(lines[index] ?? "")) {
+        code.push((lines[index] ?? "").replace(indentationPattern, ""));
         index += 1;
       }
       index += 1;
@@ -85,7 +108,7 @@ function parseBlocks(source: string): Block[] {
       while (
         index < lines.length &&
         (lines[index] ?? "").trim() !== "" &&
-        !/^(#{1,6} |```|\s*([-*]|\d+\.) )/.test(lines[index] ?? "")
+        !/^(#{1,6} |\s*```|\s*([-*]|\d+\.) )/.test(lines[index] ?? "")
       ) {
         paragraph.push(lines[index] ?? "");
         index += 1;
@@ -98,7 +121,7 @@ function parseBlocks(source: string): Block[] {
 
 export function MarkdownText({ source }: { source: string }) {
   return (
-    <div className="grid gap-2 break-words">
+    <div className="grid min-w-0 gap-2 break-words wrap-anywhere">
       {parseBlocks(source).map((block) => {
         const key = block.id;
         if (block.kind === "heading") {
@@ -123,12 +146,12 @@ export function MarkdownText({ source }: { source: string }) {
               key={key}
               className="overflow-x-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-sm"
             >
-              <code>{block.text}</code>
+              <code className="break-all">{block.text}</code>
             </pre>
           );
         }
         return (
-          <p key={key} className="whitespace-pre-wrap">
+          <p key={key} className="whitespace-pre-wrap wrap-anywhere">
             {renderInline(block.lines.join("\n"))}
           </p>
         );

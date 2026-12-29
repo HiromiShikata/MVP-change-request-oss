@@ -49,5 +49,8 @@
         "max_batch_size": 1
       }
     ]
+  },
+  "triggers": {
+    "crons": ["0 0 * * *"]
   }
 }

@@ -92,7 +92,7 @@ function CustomerForm({
   );
 }
 
-function SystemForm({
+export function SystemForm({
   customerId,
   system,
   onSaved,

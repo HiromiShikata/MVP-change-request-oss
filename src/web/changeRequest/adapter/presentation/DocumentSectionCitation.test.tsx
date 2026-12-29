@@ -1,0 +1,106 @@
+import { JSDOM } from "jsdom";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "http://localhost/",
+});
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.window.document,
+  HTMLElement: dom.window.HTMLElement,
+  Node: dom.window.Node,
+  Event: dom.window.Event,
+  FormData: dom.window.FormData,
+});
+Object.defineProperty(globalThis, "navigator", {
+  configurable: true,
+  value: dom.window.navigator,
+});
+
+const { cleanup, fireEvent, render, screen } = await import(
+  "@testing-library/react"
+);
+const { DocumentSectionCitation } = await import("./DocumentSectionCitation");
+
+beforeEach(() => {
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement,
+    Node: dom.window.Node,
+    Event: dom.window.Event,
+    FormData: dom.window.FormData,
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: dom.window.navigator,
+  });
+});
+
+const section = {
+  id: "section-a",
+  documentId: "document-a",
+  documentTitle: "仕様書",
+  location: "第1章",
+  body: "本文",
+  sourceUrl: null,
+};
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("DocumentSectionCitation", () => {
+  it("links to the document section and shows its title and location", () => {
+    render(<DocumentSectionCitation section={section} />);
+
+    const link = screen.getByRole("link", { name: /仕様書.*第1章/ });
+    expect(link.getAttribute("href")).toBe(
+      "/documents/document-a#section-section-a",
+    );
+  });
+
+  it("shows only the first 200 body characters until expansion", () => {
+    const marker = "HIDDEN_MARKER";
+    const longBody = `${"a".repeat(200)}${marker}`;
+
+    render(
+      <DocumentSectionCitation section={{ ...section, body: longBody }} />,
+    );
+
+    expect(screen.getByText("a".repeat(200))).toBeTruthy();
+    expect(screen.queryByText(marker)).toBeNull();
+    const button = screen.getByRole("button");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(button);
+
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(new RegExp(marker))).toBeTruthy();
+  });
+
+  it("preserves line breaks in the body excerpt", () => {
+    const body = "line one\nline two";
+    const { container } = render(
+      <DocumentSectionCitation section={{ ...section, body }} />,
+    );
+
+    const bodyContent = container.textContent ?? "";
+    expect(
+      bodyContent.includes("line one\nline two") ||
+        container.querySelector("br") !== null,
+    ).toBe(true);
+  });
+
+  it.each([
+    { body: "a".repeat(200), buttonCount: 0 },
+    { body: "a".repeat(201), buttonCount: 1 },
+  ])(
+    "renders $buttonCount expansion button(s) for body length $body.length",
+    ({ body, buttonCount }) => {
+      render(<DocumentSectionCitation section={{ ...section, body }} />);
+
+      expect(screen.queryAllByRole("button")).toHaveLength(buttonCount);
+    },
+  );
+});

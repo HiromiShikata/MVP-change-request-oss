@@ -1,5 +1,5 @@
-import { AwsClient } from "aws4fetch";
 import type { Mailer } from "../../domain/usecase/adapter-interface/mailer";
+import { sendAwsSesEmail } from "./awsSesEmailSender";
 
 export class AwsSesMailer implements Mailer {
   constructor(
@@ -40,30 +40,17 @@ export class AwsSesMailer implements Mailer {
     );
   }
 
-  private async send(to: string, subject: string, text: string): Promise<void> {
-    const client = new AwsClient({
-      accessKeyId: this.accessKeyId,
-      secretAccessKey: this.secretAccessKey,
-      region: this.region,
-      service: "ses",
-    });
-    const response = await client.fetch(
-      `https://email.${this.region}.amazonaws.com/v2/email/outbound-emails`,
+  private send(to: string, subject: string, text: string): Promise<void> {
+    return sendAwsSesEmail(
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          FromEmailAddress: this.from,
-          Destination: { ToAddresses: [to] },
-          Content: {
-            Simple: {
-              Subject: { Data: subject },
-              Body: { Text: { Data: text } },
-            },
-          },
-        }),
+        region: this.region,
+        accessKeyId: this.accessKeyId,
+        secretAccessKey: this.secretAccessKey,
+        from: this.from,
       },
+      to,
+      subject,
+      text,
     );
-    if (!response.ok) throw new Error(`SES request failed: ${response.status}`);
   }
 }

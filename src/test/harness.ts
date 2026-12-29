@@ -4,6 +4,7 @@ import { getPlatformProxy } from "wrangler";
 
 import { hashPassword } from "@/domain/password";
 import { handleRequest } from "@/worker/index";
+import { splitSqlStatements } from "./migrationStatements";
 
 type Platform = Awaited<ReturnType<typeof getPlatformProxy>>;
 
@@ -24,11 +25,7 @@ export type TestHarness = {
   close: () => Promise<void>;
 };
 
-function removeSqlComments(sql: string): string {
-  return sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--[^\n]*\n/g, "\n");
-}
-
-async function applyMigrations(database: D1Database): Promise<void> {
+async function readMigrationStatements(): Promise<string[]> {
   const migrationDirectory = new URL("../../migrations/", import.meta.url);
   let migrationNames: string[] = [];
   try {
@@ -36,34 +33,75 @@ async function applyMigrations(database: D1Database): Promise<void> {
       .filter((name) => name.endsWith(".sql"))
       .sort();
   } catch {
-    return;
+    return [];
   }
+  const statements: string[] = [];
   for (const migrationName of migrationNames) {
-    const source = removeSqlComments(
-      await readFile(new URL(migrationName, migrationDirectory), "utf8"),
+    const source = await readFile(
+      new URL(migrationName, migrationDirectory),
+      "utf8",
     );
-    for (const statement of source.split(";").map((part) => part.trim())) {
-      if (statement) {
-        await database.prepare(statement).run();
-      }
-    }
+    statements.push(...splitSqlStatements(source));
   }
+  return statements;
+}
+
+async function runAsBatch(
+  database: D1Database,
+  statements: string[],
+): Promise<void> {
+  if (statements.length > 0) {
+    await database.batch(statements.map((sql) => database.prepare(sql)));
+  }
+}
+
+export async function applySqlSource(
+  database: D1Database,
+  source: string,
+): Promise<void> {
+  await runAsBatch(database, splitSqlStatements(source));
+}
+
+async function applyMigrations(database: D1Database): Promise<void> {
+  await runAsBatch(database, await readMigrationStatements());
 }
 
 async function resetDatabase(database: D1Database): Promise<void> {
   const tables = await database
     .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'permission_scopes' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'document_section_search_%' AND name NOT LIKE '_cf_%' ORDER BY rowid DESC",
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name != 'permission_scopes' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'document_section_search_%' AND name NOT LIKE '_cf_%' ORDER BY rowid DESC",
     )
-    .all<{ name: string }>();
-  for (const table of tables.results) {
-    await database
-      .prepare(`DELETE FROM "${table.name.replaceAll('"', '""')}"`)
-      .run();
+    .all<{ name: string; sql: string | null }>();
+  const statements = tables.results.flatMap((table) => {
+    const quoted = `"${table.name.replaceAll('"', '""')}"`;
+    const deleteRows = database.prepare(`DELETE FROM ${quoted}`);
+    return table.sql?.includes("USING fts5")
+      ? [
+          deleteRows,
+          database.prepare(
+            `INSERT INTO ${quoted}(${quoted}) VALUES('optimize')`,
+          ),
+        ]
+      : [deleteRows];
+  });
+  if (statements.length > 0) {
+    await database.batch(statements);
   }
 }
 
-export async function createTestHarness(): Promise<TestHarness> {
+async function removeAllObjects(bucket: R2Bucket): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const listed = await bucket.list({ cursor });
+    const keys = listed.objects.map((object) => object.key);
+    if (keys.length > 0) {
+      await bucket.delete(keys);
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor !== undefined);
+}
+
+async function startTestServer(): Promise<TestHarness> {
   const platform = await getPlatformProxy({
     persist: false,
     remoteBindings: false,
@@ -74,17 +112,28 @@ export async function createTestHarness(): Promise<TestHarness> {
   environment.CREDENTIAL_PAIR_RATE_LIMITER = undefined;
   environment.CREDENTIAL_IP_RATE_LIMITER = undefined;
   environment.CREDENTIAL_ATTEMPT_LIMIT = "disabled";
-  environment.ASSETS = {
+  const initialAssets = {
     fetch: async () => new Response("asset"),
   } as unknown as Fetcher;
-  environment.DRAFT_QUEUE = {
+  const initialDraftQueue = {
     send: async (message: unknown) => {
       draftMessages.push(message);
     },
   } as Queue;
+  environment.ENVIRONMENT = "local";
+  environment.ASSETS = initialAssets;
+  environment.DRAFT_QUEUE = initialDraftQueue;
   await applyMigrations(environment.DB);
   const request = async (path: string, init: RequestInit = {}) =>
     handleRequest(new Request(`http://localhost${path}`, init), environment);
+  const reset = async () => {
+    await resetDatabase(environment.DB);
+    await removeAllObjects(environment.FILES);
+    environment.ENVIRONMENT = "local";
+    environment.ASSETS = initialAssets;
+    environment.DRAFT_QUEUE = initialDraftQueue;
+    draftMessages.length = 0;
+  };
   return {
     env: environment,
     request,
@@ -93,14 +142,22 @@ export async function createTestHarness(): Promise<TestHarness> {
       return response.json();
     },
     draftMessages,
-    reset: async () => {
-      await resetDatabase(environment.DB);
-      draftMessages.length = 0;
-    },
-    close: async () => {
-      await platform.dispose();
-    },
+    reset,
+    close: reset,
   };
+}
+
+let sharedHarness: Promise<TestHarness> | undefined;
+
+export function sharedTestHarness(): Promise<TestHarness> {
+  sharedHarness ??= startTestServer();
+  return sharedHarness;
+}
+
+export async function createTestHarness(): Promise<TestHarness> {
+  const shared = await sharedTestHarness();
+  await shared.reset();
+  return { ...shared };
 }
 
 export async function insertUser(

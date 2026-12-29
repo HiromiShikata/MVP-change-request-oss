@@ -136,3 +136,32 @@ export function subscriptionSettleEnding(
   }
   return subscription;
 }
+
+export function subscriptionNotificationRejectedOutcome(
+  subscription: Subscription,
+  notification: SubscriptionNotification,
+): "already_received" | "not_relevant" {
+  const sameTimestamp =
+    subscription.lastNotificationOccurredAt !== null &&
+    Date.parse(subscription.lastNotificationOccurredAt) ===
+      Date.parse(notification.occurredAt);
+  return sameTimestamp &&
+    subscription.notificationIdsAtLastOccurredAt.includes(
+      notification.notificationId,
+    )
+    ? "already_received"
+    : "not_relevant";
+}
+
+export function subscriptionNotificationChangedOutcome(
+  before: Subscription,
+  after: Subscription,
+): "applied" | "not_relevant" {
+  const changed =
+    before.status !== after.status ||
+    before.planCode !== after.planCode ||
+    before.currentPeriodStartAt !== after.currentPeriodStartAt ||
+    before.currentPeriodEndAt !== after.currentPeriodEndAt ||
+    before.contractEndedAt !== after.contractEndedAt;
+  return changed ? "applied" : "not_relevant";
+}

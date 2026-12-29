@@ -54,6 +54,43 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("ChangeRequestView item action contract", () => {
+  it("renders a shortened citation for a draft item's document section", () => {
+    const marker = "HIDDEN_CITATION_MARKER";
+    const draftRequest = {
+      ...request,
+      items: [
+        {
+          ...request.items[0],
+          sections: [
+            {
+              id: "section-a",
+              documentId: "document-a",
+              documentTitle: "仕様書",
+              location: "第1章",
+              body: `${"a".repeat(200)}${marker}`,
+              sourceUrl: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    render(
+      <ChangeRequestView
+        request={draftRequest}
+        onItemEdit={vi.fn(async () => undefined)}
+        onItemConfirm={vi.fn(async () => undefined)}
+        onItemEffort={vi.fn(async () => undefined)}
+      />,
+    );
+
+    const link = screen.getByRole("link", { name: /仕様書.*第1章/ });
+    expect(link.getAttribute("href")).toBe(
+      "/documents/document-a#section-section-a",
+    );
+    expect(screen.queryByText(marker)).toBeNull();
+  });
+
   it("delegates edit to the page and closes the editor after success", async () => {
     const onItemEdit = vi.fn(async () => undefined);
 

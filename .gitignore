@@ -10,3 +10,5 @@ dist
 .dev.vars
 coverage
 storybook-static/
+test-results/
+playwright-report/

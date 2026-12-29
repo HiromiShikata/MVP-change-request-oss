@@ -350,61 +350,87 @@ describe("Unit A HTTP contract", () => {
     logSpy.mockRestore();
   });
 
-  it("applies the authorization matrix to SuperAdmin, Owner, scoped role, plain user, and anonymous user", async () => {
-    const cases = [
-      ["super@example.com", "/api/organizations", 403],
-      ["super@example.com", "/api/users", 403],
-      ["super@example.com", "/api/roles", 403],
-      ["super@example.com", "/api/permission-scopes", 403],
-      ["super@example.com", "/api/customers", 403],
-      ["super@example.com", "/api/settings", 403],
-      ["super@example.com", "/api/admin/tenants", 200],
-      ["owner@example.com", "/api/organizations", 200],
-      ["owner@example.com", "/api/users", 200],
-      ["owner@example.com", "/api/roles", 200],
-      ["owner@example.com", "/api/permission-scopes", 200],
-      ["owner@example.com", "/api/customers", 200],
-      ["owner@example.com", "/api/settings", 200],
-      ["owner@example.com", "/api/admin/tenants", 403],
-      ["manager@example.com", "/api/organizations", 200],
-      ["manager@example.com", "/api/users", 200],
-      ["manager@example.com", "/api/roles", 200],
-      ["manager@example.com", "/api/permission-scopes", 200],
-      ["manager@example.com", "/api/customers", 200],
-      ["manager@example.com", "/api/settings", 403],
-      ["manager@example.com", "/api/admin/tenants", 403],
-      ["plain@example.com", "/api/organizations", 403],
-      ["plain@example.com", "/api/users", 403],
-      ["plain@example.com", "/api/roles", 403],
-      ["plain@example.com", "/api/permission-scopes", 403],
-      ["plain@example.com", "/api/customers", 403],
-      ["plain@example.com", "/api/settings", 403],
-      ["plain@example.com", "/api/admin/tenants", 403],
-      [undefined, "/api/organizations", 401],
-      [undefined, "/api/users", 401],
-      [undefined, "/api/roles", 401],
-      [undefined, "/api/permission-scopes", 401],
-      [undefined, "/api/customers", 401],
-      [undefined, "/api/settings", 401],
-      [undefined, "/api/admin/tenants", 401],
-    ] as const;
-    const cookies = new Map<string, string>();
-    for (const [email, path, status] of cases) {
-      let cookie: string | undefined;
-      if (email) {
-        cookie = cookies.get(email);
-        if (!cookie) {
-          cookie = await login(harness, email);
-          cookies.set(email, cookie);
-        }
+  it.each([
+    [
+      "SuperAdmin",
+      "super@example.com",
+      [
+        ["super@example.com", "/api/organizations", 403],
+        ["super@example.com", "/api/users", 403],
+        ["super@example.com", "/api/roles", 403],
+        ["super@example.com", "/api/permission-scopes", 403],
+        ["super@example.com", "/api/customers", 403],
+        ["super@example.com", "/api/settings", 403],
+        ["super@example.com", "/api/admin/tenants", 200],
+      ],
+    ],
+    [
+      "Owner",
+      "owner@example.com",
+      [
+        ["owner@example.com", "/api/organizations", 200],
+        ["owner@example.com", "/api/users", 200],
+        ["owner@example.com", "/api/roles", 200],
+        ["owner@example.com", "/api/permission-scopes", 200],
+        ["owner@example.com", "/api/customers", 200],
+        ["owner@example.com", "/api/settings", 200],
+        ["owner@example.com", "/api/admin/tenants", 403],
+      ],
+    ],
+    [
+      "scoped role",
+      "manager@example.com",
+      [
+        ["manager@example.com", "/api/organizations", 200],
+        ["manager@example.com", "/api/users", 200],
+        ["manager@example.com", "/api/roles", 200],
+        ["manager@example.com", "/api/permission-scopes", 200],
+        ["manager@example.com", "/api/customers", 200],
+        ["manager@example.com", "/api/settings", 403],
+        ["manager@example.com", "/api/admin/tenants", 403],
+      ],
+    ],
+    [
+      "plain user",
+      "plain@example.com",
+      [
+        ["plain@example.com", "/api/organizations", 403],
+        ["plain@example.com", "/api/users", 403],
+        ["plain@example.com", "/api/roles", 403],
+        ["plain@example.com", "/api/permission-scopes", 403],
+        ["plain@example.com", "/api/customers", 403],
+        ["plain@example.com", "/api/settings", 403],
+        ["plain@example.com", "/api/admin/tenants", 403],
+      ],
+    ],
+    [
+      "anonymous user",
+      undefined,
+      [
+        [undefined, "/api/organizations", 401],
+        [undefined, "/api/users", 401],
+        [undefined, "/api/roles", 401],
+        [undefined, "/api/permission-scopes", 401],
+        [undefined, "/api/customers", 401],
+        [undefined, "/api/settings", 401],
+        [undefined, "/api/admin/tenants", 401],
+      ],
+    ],
+  ] as const)(
+    "applies the authorization matrix to %s",
+    async (_actor, email, cases) => {
+      const cookie = email ? await login(harness, email) : undefined;
+      for (const [caseEmail, path, status] of cases) {
+        const response = await harness.request(
+          path,
+          cookie ? { headers: { cookie } } : undefined,
+        );
+        expect(response.status, `${caseEmail ?? "anonymous"} ${path}`).toBe(
+          status,
+        );
       }
-      const response = await harness.request(
-        path,
-        cookie ? { headers: { cookie } } : undefined,
-      );
-      expect(response.status, `${email ?? "anonymous"} ${path}`).toBe(status);
-    }
-  });
+    },
+  );
 
   it("keeps tenant data isolated and limits non-Owner visibility to viewable organizations", async () => {
     const managerCookie = await login(harness, "manager@example.com");

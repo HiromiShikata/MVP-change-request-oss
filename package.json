@@ -10,6 +10,7 @@
     "format": "biome format --write src scripts .storybook vite.config.ts vitest.config.ts",
     "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "test": "vitest run",
+    "test:layout": "playwright test -c playwright.config.ts",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "seed:local": "node scripts/seedLocal.ts",
     "start:local": "vite build && wrangler dev --config wrangler.local.jsonc --var ENVIRONMENT:local",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@playwright/test": "^1.66.1",
     "@storybook/react-vite": "^11.0.5",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",

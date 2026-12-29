@@ -62,3 +62,36 @@ describe("subscription limits", () => {
     ).toBe(true);
   });
 });
+
+describe("subscription user addition with several users", () => {
+  const activeSmall: Subscription = {
+    tenantId: "tenant-1",
+    planCode: "small",
+    status: "active",
+    currentPeriodStartAt: "2026-11-01T00:00:00.000Z",
+    currentPeriodEndAt: "2026-11-30T00:00:00.000Z",
+    contractEndedAt: null,
+    dataDeletedAt: null,
+    notificationIdsAtLastOccurredAt: [],
+    lastNotificationOccurredAt: null,
+    version: 0,
+  };
+  it.each([
+    [4, 1, true],
+    [4, 2, false],
+    [3, 2, true],
+    [0, 5, true],
+    [0, 6, false],
+  ])(
+    "with %i current users adding %i is allowed %s",
+    (currentUserCount, addingUserCount, allowed) => {
+      expect(
+        subscriptionUserAdditionDecide({
+          subscription: activeSmall,
+          currentUserCount,
+          addingUserCount,
+        }).allowed,
+      ).toBe(allowed);
+    },
+  );
+});

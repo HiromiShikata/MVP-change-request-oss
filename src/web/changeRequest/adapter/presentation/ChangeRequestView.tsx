@@ -4,9 +4,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { FormStatus } from "../../../shared/adapter/presentation/FormStatus";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
 import type { FormFailure } from "../../../shared/domain/types";
+import { DocumentSectionCitation } from "./DocumentSectionCitation";
 
 type Section = {
   id: string;
+  documentId: string;
   documentTitle: string;
   sourceUrl: string | null;
   location: string;
@@ -127,12 +129,12 @@ function ItemCard({
     }
   };
   return (
-    <article className="grid gap-3 rounded-md border border-border p-3">
+    <article className="grid min-w-0 gap-3 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Badge tone={itemStateTone[item.reviewStatus]} className="py-1">
           {states[item.reviewStatus]}
         </Badge>
-        <div className="flex gap-2">
+        <div className="flex min-w-0 gap-2">
           {item.reviewStatus !== "confirmed" ? (
             <button
               type="button"
@@ -197,21 +199,12 @@ function ItemCard({
           </span>
         </label>
       ) : null}
-      <div className="grid gap-2">
+      <div className="grid min-w-0 gap-2">
         {item.sections.length === 0 ? (
           <p className="text-sm text-muted-foreground">根拠資料なし</p>
         ) : (
           item.sections.map((section) => (
-            <div key={section.id} className="rounded-md bg-muted p-3 text-sm">
-              <p className="font-medium">{section.documentTitle}</p>
-              <p>{section.location}</p>
-              <p className="break-words">{section.body}</p>
-              {section.sourceUrl ? (
-                <a className="break-all underline" href={section.sourceUrl}>
-                  出典
-                </a>
-              ) : null}
-            </div>
+            <DocumentSectionCitation key={section.id} section={section} />
           ))
         )}
       </div>
@@ -242,9 +235,9 @@ export function ChangeRequestView({
     request.items.length > 0 &&
     request.items.every((item) => item.reviewStatus === "confirmed");
   return (
-    <article className="grid gap-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    <article className="grid min-w-0 gap-5">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold">{request.title}</h1>
           <div className="mt-2">
             <MarkdownText source={request.body} />

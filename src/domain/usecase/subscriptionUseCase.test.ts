@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Actor } from "@/domain/entity/actor";
 import type { Subscription } from "@/domain/entity/subscription";
 import type { SubscriptionNotification } from "@/domain/entity/subscriptionNotification";
-import type { SubscriptionDependencies } from "@/domain/usecase/subscriptionDependencies";
+import type { PaymentNotificationParseResult } from "@/domain/usecase/adapter-interface/paymentGateway";
+import type { SubscriptionBillingDependencies } from "@/domain/usecase/subscriptionBillingDependencies";
 import {
   subscriptionBillingPortalOpen,
   subscriptionCheckoutStart,
@@ -41,8 +42,10 @@ const awaiting: Subscription = {
 class MemoryDependencies {
   subscriptions = new Map<string, Subscription>();
   checkoutCalls: unknown[] = [];
-  portalCalls: string[] = [];
-  parsedNotification: SubscriptionNotification | null = null;
+  portalCalls: unknown[] = [];
+  parsedNotification: PaymentNotificationParseResult = {
+    outcome: "signature_invalid",
+  };
   createConflicts = 0;
   replaceConflicts = 0;
   exported: string[] = [];
@@ -50,7 +53,7 @@ class MemoryDependencies {
   failingDeletionTenants = new Set<string>();
   nowValue = new Date("2027-02-28T00:00:00.000Z");
 
-  dependencies(): SubscriptionDependencies {
+  dependencies(): SubscriptionBillingDependencies {
     return {
       now: () => new Date(this.nowValue),
       subscriptions: {
@@ -86,12 +89,20 @@ class MemoryDependencies {
           this.checkoutCalls.push(request);
           return { url: "https://checkout.example/session" };
         },
-        createCustomerPortalSession: async (tenantId) => {
-          this.portalCalls.push(tenantId);
+        createCustomerPortalSession: async (request) => {
+          this.portalCalls.push(request);
           return { url: "https://portal.example/session" };
         },
         parseVerifiedNotification: async () => this.parsedNotification,
       },
+      publicOrigin: "https://app.example.com",
+      tenantUsage: {
+        countUsers: async () => 0,
+        countAiDraftsSince: async () => 0,
+      },
+      tenants: {
+        findById: async () => null,
+      } as unknown as SubscriptionBillingDependencies["tenants"],
       tenantDataExporter: {
         exportAllTenantData: async (tenantId) => {
           this.exported.push(tenantId);
@@ -132,7 +143,14 @@ describe("subscription use cases", () => {
       subscriptionCheckoutStart(memory.dependencies(), owner, "middle"),
     ).resolves.toEqual({ url: "https://checkout.example/session" });
     expect(memory.checkoutCalls).toEqual([
-      { tenantId: "tenant-1", planCode: "middle" },
+      {
+        tenantId: "tenant-1",
+        planCode: "middle",
+        returnUrls: {
+          successUrl: "https://app.example.com/billing/checkout/return",
+          cancelUrl: "https://app.example.com/billing",
+        },
+      },
     ]);
     expect(memory.subscriptions.get("tenant-1")).toEqual({
       ...awaiting,
@@ -186,28 +204,35 @@ describe("subscription use cases", () => {
       paidPeriodStartAt: "2026-11-01T00:00:00.000Z",
       paidPeriodEndAt: "2026-11-30T00:00:00.000Z",
     };
-    memory.parsedNotification = notification;
+    memory.parsedNotification = { outcome: "verified", notification };
     await expect(
       subscriptionNotificationApply(memory.dependencies(), {
         payload: "payload",
         signature: "signature",
       }),
     ).rejects.toMatchObject({ kind: "not_found" });
-    memory.parsedNotification = null;
+    memory.parsedNotification = { outcome: "signature_invalid" };
     await expect(
       subscriptionNotificationApply(memory.dependencies(), {
         payload: "payload",
         signature: "signature",
       }),
-    ).resolves.toEqual({ accepted: false });
+    ).resolves.toEqual({ outcome: "signature_invalid" });
+    memory.parsedNotification = { outcome: "not_relevant" };
+    await expect(
+      subscriptionNotificationApply(memory.dependencies(), {
+        payload: "payload",
+        signature: "signature",
+      }),
+    ).resolves.toEqual({ outcome: "not_relevant" });
     memory.subscriptions.set("tenant-1", awaiting);
-    memory.parsedNotification = notification;
+    memory.parsedNotification = { outcome: "verified", notification };
     await expect(
       subscriptionNotificationApply(memory.dependencies(), {
         payload: "payload",
         signature: "signature",
       }),
-    ).resolves.toEqual({ accepted: true });
+    ).resolves.toEqual({ outcome: "applied" });
     expect(memory.subscriptions.get("tenant-1")?.status).toBe("active");
   });
 
@@ -340,7 +365,10 @@ describe("subscription write conflicts", () => {
   it("applies a notification after one concurrent write conflict", async () => {
     const memory = new MemoryDependencies();
     memory.subscriptions.set("tenant-1", { ...awaiting });
-    memory.parsedNotification = paidNotification;
+    memory.parsedNotification = {
+      outcome: "verified",
+      notification: paidNotification,
+    };
     memory.replaceConflicts = 1;
 
     const result = await subscriptionNotificationApply(memory.dependencies(), {
@@ -348,7 +376,7 @@ describe("subscription write conflicts", () => {
       signature: "signature",
     });
 
-    expect(result).toEqual({ accepted: true });
+    expect(result).toEqual({ outcome: "applied" });
     expect(memory.subscriptions.get("tenant-1")).toMatchObject({
       status: "active",
       version: 1,
@@ -358,7 +386,10 @@ describe("subscription write conflicts", () => {
   it("stops with a conflict when every attempt conflicts", async () => {
     const memory = new MemoryDependencies();
     memory.subscriptions.set("tenant-1", { ...awaiting });
-    memory.parsedNotification = paidNotification;
+    memory.parsedNotification = {
+      outcome: "verified",
+      notification: paidNotification,
+    };
     memory.replaceConflicts = 3;
 
     await expect(
@@ -427,5 +458,83 @@ describe("subscription write conflicts", () => {
     await expect(
       tenantDataDeletionRun(memory.dependencies()),
     ).rejects.toBeInstanceOf(TenantDataDeletionFailedError);
+  });
+});
+
+describe("subscription payment after the contract ended", () => {
+  it("keeps an ended contract ended when a payment success notification arrives after the end", async () => {
+    const memory = new MemoryDependencies();
+    memory.subscriptions.set("tenant-1", {
+      ...awaiting,
+      status: "ended",
+      currentPeriodStartAt: "2026-11-01T00:00:00.000Z",
+      currentPeriodEndAt: "2026-11-30T00:00:00.000Z",
+      contractEndedAt: "2026-11-30T00:00:00.000Z",
+    });
+    memory.parsedNotification = {
+      outcome: "verified",
+      notification: {
+        notificationId: "n-after-end",
+        occurredAt: "2027-03-01T00:00:00.000Z",
+        tenantId: "tenant-1",
+        kind: "payment_succeeded",
+        planCode: "small",
+        paidPeriodStartAt: "2027-03-01T00:00:00.000Z",
+        paidPeriodEndAt: "2027-03-31T00:00:00.000Z",
+      },
+    };
+    await expect(
+      subscriptionNotificationApply(memory.dependencies(), {
+        payload: "payload",
+        signature: "signature",
+      }),
+    ).resolves.toEqual({ outcome: "not_relevant" });
+    expect(memory.subscriptions.get("tenant-1")).toMatchObject({
+      status: "ended",
+      contractEndedAt: "2026-11-30T00:00:00.000Z",
+      currentPeriodEndAt: "2026-11-30T00:00:00.000Z",
+    });
+  });
+});
+
+describe("subscription return URLs and notification outcomes", () => {
+  it("passes the portal return URL built from the configured origin", async () => {
+    const memory = new MemoryDependencies();
+    memory.subscriptions.set("tenant-1", {
+      ...awaiting,
+      status: "active",
+      currentPeriodStartAt: "2026-11-01T00:00:00.000Z",
+      currentPeriodEndAt: "2026-11-30T00:00:00.000Z",
+    });
+    await subscriptionBillingPortalOpen(memory.dependencies(), owner);
+    expect(memory.portalCalls).toEqual([
+      {
+        tenantId: "tenant-1",
+        returnUrl: "https://app.example.com/billing",
+      },
+    ]);
+  });
+
+  it("reports a repeated verified notification as already received", async () => {
+    const memory = new MemoryDependencies();
+    const notification: SubscriptionNotification = {
+      notificationId: "n-repeat",
+      occurredAt: "2026-11-01T00:00:00.000Z",
+      tenantId: "tenant-1",
+      kind: "payment_succeeded",
+      planCode: "small",
+      paidPeriodStartAt: "2026-11-01T00:00:00.000Z",
+      paidPeriodEndAt: "2026-11-30T00:00:00.000Z",
+    };
+    memory.subscriptions.set("tenant-1", { ...awaiting });
+    memory.parsedNotification = { outcome: "verified", notification };
+    const request = { payload: "payload", signature: "signature" };
+    await expect(
+      subscriptionNotificationApply(memory.dependencies(), request),
+    ).resolves.toEqual({ outcome: "applied" });
+    await expect(
+      subscriptionNotificationApply(memory.dependencies(), request),
+    ).resolves.toEqual({ outcome: "already_received" });
+    expect(memory.subscriptions.get("tenant-1")?.version).toBe(1);
   });
 });
