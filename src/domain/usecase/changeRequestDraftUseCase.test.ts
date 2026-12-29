@@ -355,20 +355,27 @@ describe("change request draft use case", { timeout: 60000 }, () => {
     const completeContent = `${"要件本文。 ".repeat(120)}完了しました。`;
     const completeModel = new WorkersAiDraftingModel(
       {
-        run: async () => ({
-          response: JSON.stringify({
-            action: "submit",
-            requirement: [
-              {
-                content: completeContent,
-                sectionIds: [],
-                effortDays: null,
-              },
-            ],
-            affected_scope: [],
-            test_viewpoint: [],
-            estimate: [],
-          }),
+        run: async (_model, input) => ({
+          ...(String(
+            (input as { messages: { role: string; content: string }[] })
+              .messages[0]?.content,
+          ).includes("You check drafted entries")
+            ? { response: '{"consistent":[0],"supported":[]}' }
+            : {
+                response: JSON.stringify({
+                  action: "submit",
+                  requirement: [
+                    {
+                      content: completeContent,
+                      sectionIds: [],
+                      effortDays: null,
+                    },
+                  ],
+                  affected_scope: [],
+                  test_viewpoint: [],
+                  estimate: [],
+                }),
+              }),
         }),
       },
       "model-a",
@@ -446,8 +453,13 @@ describe("change request draft use case", { timeout: 60000 }, () => {
           const messages = input as {
             messages: { role: string; content: string }[];
           };
-          if (messages.messages[0]?.content.includes("You check citations"))
-            return { response: '{"supported":[0,2,4,6]}' };
+          if (
+            messages.messages[0]?.content.includes("You check drafted entries")
+          )
+            return {
+              response:
+                '{"consistent":[0,1,2,3,4,5,6,7],"supported":[0,2,4,6]}',
+            };
           if (
             messages.messages.some((message) =>
               message.content.includes("検索結果:"),
@@ -563,6 +575,13 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       {
         run: async (_model, input) => {
           calls.push({ input });
+          const messages = input as {
+            messages: { role: string; content: string }[];
+          };
+          if (
+            messages.messages[0]?.content.includes("You check drafted entries")
+          )
+            return { response: '{"consistent":[0,1,2],"supported":[]}' };
           return {
             response: JSON.stringify({
               action: "submit",
