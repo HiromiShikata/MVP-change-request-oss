@@ -820,8 +820,14 @@ describe("WorkersAiDraftingModel", () => {
   });
 
   it.each([
-    { name: "string response", response: '{"supported":[0,2]}' },
-    { name: "object response", response: { supported: [0, 2] } },
+    {
+      name: "string response",
+      response: '{"consistent":[0,1],"supported":[0,2]}',
+    },
+    {
+      name: "object response",
+      response: { consistent: [0, 1], supported: [0, 2] },
+    },
   ])(
     "checks returned citations once after an accepted submit with a $name",
     async ({ response }) => {
@@ -886,24 +892,37 @@ describe("WorkersAiDraftingModel", () => {
       expect(checkInput.messages).toEqual([
         {
           role: "system",
-          content:
-            'You check citations. For each pair decide whether sectionText states something about the specific subject of entry. Sharing only a general word such as worker, log, token or branch is not enough. Reply with exactly one JSON object {"supported":[pair numbers that do]} and nothing else.',
+          content: expect.any(String),
         },
         {
           role: "user",
-          content: JSON.stringify([
-            { pair: 0, entry: "要件A", sectionText: "A".repeat(700) },
-            { pair: 1, entry: "要件A", sectionText: "C".repeat(700) },
-            { pair: 2, entry: "要件B", sectionText: "B".repeat(700) },
-          ]),
+          content: JSON.stringify({
+            request:
+              "依頼タイトル: 請求書の宛名を変更\n本文: 宛名を修正してください\nシステム: 請求",
+            entries: [
+              { entry: 0, content: "要件A" },
+              { entry: 1, content: "要件B" },
+            ],
+            sections: [
+              { section: 0, text: "A".repeat(900) },
+              { section: 1, text: "C".repeat(900) },
+              { section: 2, text: "B".repeat(900) },
+            ],
+            citations: [
+              { pair: 0, entry: 0, section: 0 },
+              { pair: 1, entry: 0, section: 1 },
+              { pair: 2, entry: 1, section: 2 },
+            ],
+          }),
         },
       ]);
       expect(checkInput.response_format).toEqual({
         type: "json_schema",
         json_schema: {
           type: "object",
-          required: ["supported"],
+          required: ["consistent", "supported"],
           properties: {
+            consistent: { type: "array", items: { type: "integer" } },
             supported: { type: "array", items: { type: "integer" } },
           },
         },
@@ -914,7 +933,10 @@ describe("WorkersAiDraftingModel", () => {
   it("leaves citations that were never returned by search unchanged and excludes them from checking", async () => {
     const submit =
       '{"action":"submit","requirement":[{"content":"要件","sectionIds":["returned","never-returned"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
-    const { ai, calls } = scriptedAi([submit, '{"supported":[]}']);
+    const { ai, calls } = scriptedAi([
+      submit,
+      '{"consistent":[0],"supported":[]}',
+    ]);
     const session = new WorkersAiDraftingModel(ai).startSession(request);
 
     await expect(
@@ -939,10 +961,13 @@ describe("WorkersAiDraftingModel", () => {
     expect(JSON.stringify(calls[1]?.input)).not.toContain("never-returned");
   });
 
-  it("does not check when no item cites a returned section", async () => {
+  it("checks an accepted submit even when no item cites a returned section", async () => {
     const submit =
       '{"action":"submit","requirement":[{"content":"要件","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
-    const { ai, calls } = scriptedAi([submit]);
+    const { ai, calls } = scriptedAi([
+      submit,
+      '{"consistent":[0],"supported":[]}',
+    ]);
     const session = new WorkersAiDraftingModel(ai).startSession(request);
 
     await expect(
@@ -961,12 +986,34 @@ describe("WorkersAiDraftingModel", () => {
         },
       ]),
     ).resolves.toMatchObject({ kind: "submit" });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    const checkCall = calls[1];
+    if (!checkCall) throw new Error("missing check call");
+    expect(
+      JSON.parse(
+        (checkCall.input as { messages: { content: string }[] }).messages[1]
+          .content,
+      ),
+    ).toEqual({
+      request:
+        "依頼タイトル: 請求書の宛名を変更\n本文: 宛名を修正してください\nシステム: 請求",
+      entries: [{ entry: 0, content: "要件" }],
+      sections: [],
+      citations: [],
+    });
   });
 
   it.each([
-    { name: "missing supported", response: "{}" },
-    { name: "non-integer supported", response: '{"supported":["0"]}' },
+    { name: "missing consistent", response: '{"supported":[0]}' },
+    {
+      name: "non-integer consistent",
+      response: '{"consistent":["0"],"supported":[0]}',
+    },
+    { name: "missing supported", response: '{"consistent":[0]}' },
+    {
+      name: "non-integer supported",
+      response: '{"consistent":[0],"supported":["0"]}',
+    },
   ])("rejects a citation check with $name", async ({ response }) => {
     const submit =
       '{"action":"submit","requirement":[{"content":"要件","sectionIds":["s1"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
@@ -988,7 +1035,7 @@ describe("WorkersAiDraftingModel", () => {
           ],
         },
       ]),
-    ).rejects.toThrow("invalid citation check");
+    ).rejects.toThrow("invalid draft check");
   });
 
   it("rejects a citation check stopped for length with the existing error", async () => {
@@ -997,7 +1044,7 @@ describe("WorkersAiDraftingModel", () => {
     const { ai } = scriptedAiResults([
       { response: submit },
       {
-        response: '{"supported":[0]}',
+        response: '{"consistent":[0],"supported":[0]}',
         choices: [{ finish_reason: "length" }],
       },
     ]);
@@ -1019,5 +1066,160 @@ describe("WorkersAiDraftingModel", () => {
         },
       ]),
     ).rejects.toThrow("Workers AI stopped for length");
+  });
+
+  it("drops a drafted item that contradicts the request before saving it", async () => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"保護された本番ブランチへ直接送信しない","sectionIds":[],"effortDays":null},{"content":"ブランチ保護を回避する","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai } = scriptedAi([submit, '{"consistent":[0],"supported":[]}']);
+    const session = new WorkersAiDraftingModel(ai).startSession({
+      ...request,
+      body: "保護された本番ブランチへ直接送信せず、ブランチ保護を維持してリリースしてください",
+    });
+
+    await expect(session.nextStep([])).resolves.toEqual({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "保護された本番ブランチへ直接送信しない",
+          sectionIds: [],
+          effortDays: null,
+        },
+      ],
+    });
+  });
+
+  it("uses the full cited section body and removes unsupported citations", async () => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"後半に記載された保管条件を満たす","sectionIds":["s1"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const sectionBody = `${"前半 ".repeat(300)}後半に記載された保管条件を満たす`;
+    const { ai, calls } = scriptedAi([
+      submit,
+      '{"consistent":[0],"supported":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "s1",
+              documentTitle: "仕様書",
+              documentKind: "specification",
+              location: "1",
+              body: sectionBody,
+            },
+          ],
+        },
+      ]),
+    ).resolves.toEqual({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "後半に記載された保管条件を満たす",
+          sectionIds: [],
+          effortDays: null,
+        },
+      ],
+    });
+    const checkCall = calls[1];
+    if (!checkCall) throw new Error("missing check call");
+    const checkUserContent = (
+      checkCall.input as { messages: { content: string }[] }
+    ).messages[1]?.content;
+    expect(checkUserContent).toContain(sectionBody);
+  });
+
+  it("uses the gpt-oss chat-completions input and reads its drafting and check replies", async () => {
+    const submitContent =
+      '{"action":"submit","requirement":[{"content":"保管条件を確認する","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const checkContent = '{"consistent":[0],"supported":[]}';
+    const { ai, calls } = scriptedAiResults([
+      {
+        choices: [
+          {
+            message: { role: "assistant", content: submitContent },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+      },
+      {
+        choices: [
+          {
+            message: { role: "assistant", content: checkContent },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+      },
+    ]);
+    const session = new WorkersAiDraftingModel(
+      ai,
+      "@cf/openai/gpt-oss-120b",
+    ).startSession(request);
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [{ content: "保管条件を確認する" }],
+    });
+    for (const call of calls) {
+      expect(call.model).toBe("@cf/openai/gpt-oss-120b");
+      expect(call.input).toMatchObject({
+        max_tokens: expect.any(Number),
+        reasoning_effort: "low",
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: expect.stringMatching(/^[A-Za-z0-9_-]+$/),
+            schema: expect.any(Object),
+          },
+        },
+      });
+    }
+  });
+
+  it("caps request text and check prompts within the per-draft bounds", async () => {
+    const longRequest = "依頼本文 ".repeat(3000);
+    const submit =
+      '{"action":"submit","requirement":[{"content":"保管条件を確認する","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([
+      submit,
+      '{"consistent":[0],"supported":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
+      ...request,
+      body: longRequest,
+    });
+
+    await session.nextStep([]);
+    expect(calls).toHaveLength(2);
+    const draftingCall = calls[0];
+    const checkCall = calls[1];
+    if (!draftingCall || !checkCall) throw new Error("missing model call");
+    const draftingMessages = (
+      draftingCall.input as { messages: { content: string }[] }
+    ).messages;
+    const checkMessages = (
+      checkCall.input as { messages: { content: string }[] }
+    ).messages;
+    expect(draftingMessages[1]?.content.length).toBeLessThanOrEqual(10000);
+    expect(checkMessages[1]?.content.length).toBeLessThanOrEqual(18000);
+    expect(
+      draftingMessages.reduce(
+        (total, message) => total + message.content.length,
+        0,
+      ),
+    ).toBeLessThanOrEqual(20000);
+    expect(
+      checkMessages.reduce(
+        (total, message) => total + message.content.length,
+        0,
+      ),
+    ).toBeLessThanOrEqual(18000);
   });
 });
