@@ -13,11 +13,13 @@ export type WorkersAiBinding = {
 
 export const WORKERS_AI_DRAFTING_MODEL =
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_MODEL_CALLS_PER_DRAFT = 7;
-const MAX_REQUEST_CHARACTERS = 10000;
+const MAX_REQUEST_CHARACTERS = 11500;
 const MAX_CHECK_PROMPT_CHARACTERS = 18000;
 const MAX_CONTEXT_CHARACTERS = 16000;
+const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
 const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
 const CITATION_CHECK_SYSTEM_PROMPT =
@@ -57,14 +59,14 @@ function modelInput(
   messages: { role: "system" | "user" | "assistant"; content: string }[],
   schema: Record<string, unknown>,
 ) {
-  const responseFormat =
-    model === "@cf/openai/gpt-oss-120b"
-      ? {
-          type: "json_schema",
-          json_schema: { name: "drafting_response", schema },
-        }
-      : { type: "json_schema", json_schema: schema };
-  return model === "@cf/openai/gpt-oss-120b"
+  const isGptOss = model === GPT_OSS_MODEL;
+  const responseFormat = isGptOss
+    ? {
+        type: "json_schema",
+        json_schema: { name: "drafting_response", schema },
+      }
+    : { type: "json_schema", json_schema: schema };
+  return isGptOss
     ? {
         messages,
         max_tokens: MAX_OUTPUT_TOKENS,
@@ -128,10 +130,13 @@ export class WorkersAiDraftingModel implements DraftingModel {
   ) {}
 
   startSession(request: DraftingRequest): DraftingSession {
-    const initialRequest = truncate(
-      `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
-      MAX_REQUEST_CHARACTERS,
-    );
+    const requestPrefix = `依頼タイトル: ${request.title}\n本文: `;
+    const requestSuffix = `\nシステム: ${request.systemLabel ?? "未指定"}`;
+    const completeRequest = `${requestPrefix}${request.body}${requestSuffix}`;
+    const initialRequest =
+      completeRequest.length <= MAX_REQUEST_CHARACTERS
+        ? completeRequest
+        : truncate(`${requestPrefix}${request.body}`, MAX_REQUEST_CHARACTERS);
     const assistantHistory: string[] = [];
     const knownSections = new Map<
       string,
@@ -139,11 +144,10 @@ export class WorkersAiDraftingModel implements DraftingModel {
     >();
     const sectionTurnIds: string[][] = [];
     let modelCallCount = 0;
-    let completed = false;
-    const messages: {
-      role: "system" | "user" | "assistant";
-      content: string;
-    }[] = [
+    const messages: [
+      { role: "system"; content: string },
+      { role: "user"; content: string },
+    ] = [
       { role: "system", content: systemPrompt },
       { role: "user", content: initialRequest },
     ];
@@ -152,7 +156,6 @@ export class WorkersAiDraftingModel implements DraftingModel {
       nextStep: async (
         results: DraftingSearchResult[],
       ): Promise<DraftingStep> => {
-        if (completed) throw new Error("invalid session");
         const currentTurnIds: string[] = [];
         for (const result of results) {
           for (const section of result.sections) {
@@ -185,7 +188,6 @@ export class WorkersAiDraftingModel implements DraftingModel {
           ),
         ];
         const [systemMessage, userMessage] = messages;
-        if (!systemMessage || !userMessage) throw new Error("invalid session");
         const baseMessages = [
           systemMessage,
           userMessage,
@@ -199,11 +201,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
           0,
         );
         const availableCharacters = Math.max(
-          0,
-          Math.min(
-            MAX_CONTEXT_CHARACTERS,
-            16000 - baseCharacters - "検索結果: ".length,
-          ),
+          MIN_SECTION_CONTEXT_CHARACTERS,
+          MAX_CONTEXT_CHARACTERS - baseCharacters - "検索結果: ".length,
         );
         const selectedSections: {
           callId: string;
@@ -311,10 +310,11 @@ export class WorkersAiDraftingModel implements DraftingModel {
             !Array.isArray(firstChoice)
               ? (firstChoice as Record<string, unknown>)
               : undefined;
-          if (firstChoiceRecord?.finish_reason === "length")
+          const isGptOss = this.model === GPT_OSS_MODEL;
+          if (isGptOss && firstChoiceRecord?.finish_reason === "length")
             throw new Error("Workers AI stopped for length");
           const message =
-            this.model === "@cf/openai/gpt-oss-120b" &&
+            isGptOss &&
             typeof firstChoiceRecord?.message === "object" &&
             firstChoiceRecord.message !== null &&
             !Array.isArray(firstChoiceRecord.message)
@@ -339,7 +339,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
                   .completion_tokens as number)
               : undefined;
           if (
-            result.finish_reason === "length" ||
+            (!isGptOss && result.finish_reason === "length") ||
+            firstChoiceRecord?.finish_reason === "length" ||
             (typeof completionTokens === "number" &&
               completionTokens >= MAX_OUTPUT_TOKENS)
           )
@@ -405,7 +406,6 @@ export class WorkersAiDraftingModel implements DraftingModel {
         }
         if (reply.action === "submit") {
           if (!items.length) {
-            completed = true;
             return { kind: "submit", items };
           }
           const citationPairs = items.flatMap((item, itemIndex) =>
@@ -556,7 +556,6 @@ export class WorkersAiDraftingModel implements DraftingModel {
               }),
             }))
             .filter((_, itemIndex) => consistent.has(itemIndex));
-          completed = true;
           return { kind: "submit", items };
         }
         throw new Error("invalid drafting action");
