@@ -9,13 +9,15 @@ export type CredentialAttemptLimiters = {
   address?: AttemptLimiter;
 };
 
-type CredentialEntry = "login" | "token";
+type CredentialEntry = "login" | "passwordReset" | "token";
 
 function credentialEntryOf(
   method: string,
   pathname: string,
 ): CredentialEntry | null {
   if (method === "POST" && pathname === "/api/auth/login") return "login";
+  if (method === "POST" && pathname === "/api/auth/password-reset")
+    return "passwordReset";
   if (method === "POST" && pathname === "/api/auth/password-reset/confirm")
     return "token";
   if (method === "GET" && /^\/api\/invitations\/[^/]+$/.test(pathname))
@@ -57,7 +59,7 @@ export async function credentialAttemptRejection(
   );
   if (entry === null) return null;
   const address = clientAddressOf(request);
-  if (entry === "login" && limiters.pair) {
+  if ((entry === "login" || entry === "passwordReset") && limiters.pair) {
     const email = await loginEmailOf(request);
     if (email !== null) {
       const pair = await limiters.pair.limit({
