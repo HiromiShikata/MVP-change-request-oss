@@ -390,7 +390,7 @@ describe("customer, document, and change request contract", {
       "# One",
       "first",
       "## Two",
-      "x".repeat(2100),
+      "word ".repeat(420),
       "# Three",
       "last",
     ].join("\n");

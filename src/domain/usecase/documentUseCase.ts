@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { extractText, getDocumentProxy } from "unpdf";
 import { type Actor, actorRequirePermission } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
+import { sectionTextSplit } from "../entity/sectionText";
 import type { DocumentKind } from "./adapter-interface/draftingModel";
 import type { DocumentRepository } from "./adapter-interface/repository/documentRepository";
 import type { Dependencies } from "./dependencies";
@@ -24,19 +25,21 @@ function splitText(text: string): Array<{ location: string; body: string }> {
   const sections: Array<{ location: string; body: string }> = [];
   const path: string[] = [];
   let body: string[] = [];
+  let insideFencedCode = false;
   const flush = () => {
     const value = body.join("\n").trim();
     if (value)
-      for (let offset = 0; offset < value.length; offset += 2000)
+      for (const sectionBody of sectionTextSplit(value, 2000))
         sections.push({
           location: path.join(" / ") || "本文",
-          body: value.slice(offset, offset + 2000),
+          body: sectionBody,
         });
     body = [];
   };
   for (const line of lines) {
+    if (/^[ \t]*```/u.test(line)) insideFencedCode = !insideFencedCode;
     const heading = line.match(/^(#{1,6})\s+(.+?)\s*$/);
-    if (!heading) {
+    if (!heading || insideFencedCode) {
       body.push(line);
       continue;
     }

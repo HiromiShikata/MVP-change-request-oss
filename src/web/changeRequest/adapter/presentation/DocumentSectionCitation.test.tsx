@@ -60,15 +60,15 @@ describe("DocumentSectionCitation", () => {
     );
   });
 
-  it("shows only the first 200 body characters until expansion", () => {
-    const marker = "HIDDEN_MARKER";
-    const longBody = `${"a".repeat(200)}${marker}`;
+  it("shows a boundary-safe excerpt until expansion", () => {
+    const marker = "boundaryWord";
+    const longBody = `${"word ".repeat(39)}${marker} tail`;
 
     render(
       <DocumentSectionCitation section={{ ...section, body: longBody }} />,
     );
 
-    expect(screen.getByText("a".repeat(200))).toBeTruthy();
+    expect(screen.getByText("word ".repeat(39).trim())).toBeTruthy();
     expect(screen.queryByText(marker)).toBeNull();
     const button = screen.getByRole("button");
     expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -112,8 +112,14 @@ describe("DocumentSectionCitation", () => {
   });
 
   it.each([
-    { body: "a".repeat(200), buttonCount: 0 },
-    { body: "a".repeat(201), buttonCount: 1 },
+    {
+      body: Array.from({ length: 30 }, (_, index) => `word${index}`).join(" "),
+      buttonCount: 0,
+    },
+    {
+      body: `${Array.from({ length: 40 }, (_, index) => `word${index}`).join(" ")} extra`,
+      buttonCount: 1,
+    },
   ])(
     "renders $buttonCount expansion button(s) for body length $body.length",
     ({ body, buttonCount }) => {

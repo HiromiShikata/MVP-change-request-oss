@@ -15,17 +15,20 @@ export const WORKERS_AI_DRAFTING_MODEL =
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_CONTEXT_CHARACTERS = 16000;
-const MAX_INITIAL_REQUEST_CHARACTERS = 6000;
+const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
 const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
+const CITATION_CHECK_SYSTEM_PROMPT =
+  'You check citations. For each pair decide whether sectionText states something about the specific subject of entry. Sharing only a general word such as worker, log, token or branch is not enough. Reply with exactly one JSON object {"supported":[pair numbers that do]} and nothing else.';
 
 const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
   "Reply with exactly one JSON object and nothing else.",
   'To search the document sections, reply {"action":"search","queries":["keyword", ...]} with at most 8 short keywords.',
-  'To submit the draft, reply {"action":"submit","items":[{"category":"requirement|affected_scope|test_viewpoint|estimate","content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}]}.',
-  "Submit at least one item for each of the four categories.",
-  "Give every item the section ids of the search results that support it.",
+  'To submit the draft, reply {"action":"submit","requirement":[entry, ...],"affected_scope":[entry, ...],"test_viewpoint":[entry, ...],"estimate":[entry, ...]} where an entry is {"content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}.',
+  "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
+  "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
+  "Cite a section id only when the text of that section describes the subject of the entry, at most two per entry. Use an empty sectionIds array when no section does.",
   "Search with short words likely to appear in the documents, including product terms in English and Japanese, not source code identifiers.",
   "Search at most three times, then submit the draft.",
   "Never invent section ids. Only cite section ids that appeared in the search results. Write item content in Japanese.",
@@ -39,9 +42,26 @@ function jsonObjectOf(text: string): unknown {
 }
 
 function draftingSchema(forceSubmit: boolean) {
+  const entry = {
+    type: "object",
+    required: ["content", "sectionIds", "effortDays"],
+    properties: {
+      content: { type: "string" },
+      sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
+      effortDays: { type: ["number", "null"] },
+    },
+  };
   return {
     type: "object",
-    required: forceSubmit ? ["action", "items"] : ["action"],
+    required: forceSubmit
+      ? [
+          "action",
+          "requirement",
+          "affected_scope",
+          "test_viewpoint",
+          "estimate",
+        ]
+      : ["action"],
     properties: {
       action: {
         type: "string",
@@ -52,26 +72,10 @@ function draftingSchema(forceSubmit: boolean) {
         items: { type: "string" },
         maxItems: 8,
       },
-      items: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["category", "content", "sectionIds", "effortDays"],
-          properties: {
-            category: {
-              enum: [
-                "requirement",
-                "affected_scope",
-                "test_viewpoint",
-                "estimate",
-              ],
-            },
-            content: { type: "string" },
-            sectionIds: { type: "array", items: { type: "string" } },
-            effortDays: { type: ["number", "null"] },
-          },
-        },
-      },
+      requirement: { type: "array", items: entry },
+      affected_scope: { type: "array", items: entry },
+      test_viewpoint: { type: "array", items: entry },
+      estimate: { type: "array", items: entry },
     },
   };
 }
@@ -87,10 +91,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
   ) {}
 
   startSession(request: DraftingRequest): DraftingSession {
-    const initialRequest = truncate(
-      `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
-      MAX_INITIAL_REQUEST_CHARACTERS,
-    );
+    const initialRequest = `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`;
     const assistantHistory: string[] = [];
     const knownSections = new Map<
       string,
@@ -155,7 +156,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
           0,
         );
         const availableCharacters = Math.max(
-          0,
+          MIN_SECTION_CONTEXT_CHARACTERS,
           MAX_CONTEXT_CHARACTERS - baseCharacters - "検索結果: ".length,
         );
         const selectedSections: {
@@ -238,22 +239,90 @@ export class WorkersAiDraftingModel implements DraftingModel {
               "検索結果: 前回の検索はどのセクションにも一致しませんでした。別の短いキーワードで検索してください。",
           });
         }
-        const result = record(
-          await this.ai.run(this.model, {
-            messages: currentMessages,
-            max_tokens: MAX_OUTPUT_TOKENS,
-            response_format: {
-              type: "json_schema",
-              json_schema: draftingSchema(forceSubmit),
-            },
-          }),
-        );
-        const text =
-          typeof result.response === "string"
-            ? result.response
-            : JSON.stringify(record(result.response ?? {}));
+        const input = {
+          messages: currentMessages,
+          max_tokens: MAX_OUTPUT_TOKENS,
+          response_format: {
+            type: "json_schema",
+            json_schema: draftingSchema(forceSubmit),
+          },
+        };
+        const runReply = async (replyInput: {
+          messages: {
+            role: "system" | "user" | "assistant";
+            content: string;
+          }[];
+          max_tokens: number;
+          response_format: unknown;
+        }) => {
+          const result = record(await this.ai.run(this.model, replyInput));
+          const text =
+            typeof result.response === "string"
+              ? result.response
+              : JSON.stringify(record(result.response ?? {}));
+          const reply = record(jsonObjectOf(text));
+          const choices = Array.isArray(result.choices) ? result.choices : [];
+          const firstChoice = choices[0];
+          if (
+            typeof firstChoice === "object" &&
+            firstChoice !== null &&
+            !Array.isArray(firstChoice) &&
+            (firstChoice as Record<string, unknown>).finish_reason === "length"
+          )
+            throw new Error("Workers AI stopped for length");
+          const completionTokens =
+            typeof result.usage === "object" &&
+            result.usage !== null &&
+            !Array.isArray(result.usage) &&
+            typeof (result.usage as Record<string, unknown>)
+              .completion_tokens === "number"
+              ? ((result.usage as Record<string, unknown>)
+                  .completion_tokens as number)
+              : undefined;
+          if (
+            result.finish_reason === "length" ||
+            (typeof completionTokens === "number" &&
+              completionTokens >= MAX_OUTPUT_TOKENS)
+          )
+            throw new Error("Workers AI stopped for length");
+          return { text, reply };
+        };
+        const itemsForSubmit = (reply: Record<string, unknown>) => {
+          const categoryEntries = [
+            ["requirement", reply.requirement],
+            ["affected_scope", reply.affected_scope],
+            ["test_viewpoint", reply.test_viewpoint],
+            ["estimate", reply.estimate],
+          ] as const;
+          return categoryEntries.flatMap(([category, entries]) => {
+            if (entries === undefined) return [];
+            if (!Array.isArray(entries)) throw new Error("invalid submit");
+            return entries.map((entry) =>
+              proposal({ ...record(entry), category }),
+            );
+          });
+        };
+        const hasNonJapaneseRequirement = (
+          items: ReturnType<typeof itemsForSubmit>,
+        ) =>
+          items.some(
+            (item) =>
+              item.category === "requirement" &&
+              !/[\u3040-\u30ff\u4e00-\u9fff]/u.test(item.content),
+          );
+        let { text, reply } = await runReply(input);
+        let items = reply.action === "submit" ? itemsForSubmit(reply) : [];
+        if (reply.action === "submit" && hasNonJapaneseRequirement(items)) {
+          const retry = await runReply(input);
+          reply = retry.reply;
+          text = retry.text;
+          if (reply.action === "submit") {
+            items = itemsForSubmit(reply);
+            if (hasNonJapaneseRequirement(items))
+              throw new Error("Workers AI submitted non-Japanese requirements");
+          }
+        }
         assistantHistory.push(truncate(text, MAX_ASSISTANT_HISTORY_CHARACTERS));
-        const reply = record(jsonObjectOf(text));
         if (reply.action === "search") {
           if (!Array.isArray(reply.queries)) throw new Error("invalid search");
           const queries = reply.queries.map(string);
@@ -267,8 +336,62 @@ export class WorkersAiDraftingModel implements DraftingModel {
           };
         }
         if (reply.action === "submit") {
-          if (!Array.isArray(reply.items)) throw new Error("invalid submit");
-          return { kind: "submit", items: reply.items.map(proposal) };
+          const citationPairs = items.flatMap((item, itemIndex) =>
+            item.sectionIds.flatMap((sectionId) => {
+              if (!knownSections.has(sectionId)) return [];
+              return [{ itemIndex, sectionId }];
+            }),
+          );
+          if (citationPairs.length) {
+            const checkReply = await runReply({
+              messages: [
+                { role: "system", content: CITATION_CHECK_SYSTEM_PROMPT },
+                {
+                  role: "user",
+                  content: JSON.stringify(
+                    citationPairs.map(({ itemIndex, sectionId }, pair) => ({
+                      pair,
+                      entry: items[itemIndex]?.content,
+                      sectionText: truncate(
+                        knownSections.get(sectionId)?.section.body ?? "",
+                        700,
+                      ),
+                    })),
+                  ),
+                },
+              ],
+              max_tokens: MAX_OUTPUT_TOKENS,
+              response_format: {
+                type: "json_schema",
+                json_schema: {
+                  type: "object",
+                  required: ["supported"],
+                  properties: {
+                    supported: { type: "array", items: { type: "integer" } },
+                  },
+                },
+              },
+            });
+            if (
+              !Array.isArray(checkReply.reply.supported) ||
+              !checkReply.reply.supported.every((pair) =>
+                Number.isInteger(pair),
+              )
+            )
+              throw new Error("invalid citation check");
+            const supported = new Set(checkReply.reply.supported);
+            let pair = 0;
+            items = items.map((item) => ({
+              ...item,
+              sectionIds: item.sectionIds.filter((sectionId) => {
+                if (!knownSections.has(sectionId)) return true;
+                const isSupported = supported.has(pair);
+                pair += 1;
+                return isSupported;
+              }),
+            }));
+          }
+          return { kind: "submit", items };
         }
         throw new Error("invalid drafting action");
       },

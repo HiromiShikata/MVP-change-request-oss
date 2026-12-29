@@ -24,6 +24,21 @@ function scriptedAi(replies: unknown[]) {
   };
 }
 
+function scriptedAiResults(results: unknown[]) {
+  const calls: { model: string; input: unknown }[] = [];
+  return {
+    calls,
+    ai: {
+      run: async (model: string, input: unknown) => {
+        calls.push({ model, input: JSON.parse(JSON.stringify(input)) });
+        const result = results.shift();
+        if (result === undefined) throw new Error("no scripted result");
+        return result;
+      },
+    },
+  };
+}
+
 describe("WorkersAiDraftingModel", () => {
   it("requests the drafting action schema on every normal call", async () => {
     const { ai, calls } = scriptedAi([
@@ -44,17 +59,21 @@ describe("WorkersAiDraftingModel", () => {
         properties: {
           action: { enum: string[] };
           queries: { type: string; items: { type: string }; maxItems: number };
-          items: {
+          requirement: {
             type: string;
-            items: {
-              type: string;
-              properties: {
-                category: { enum: string[] };
-                content: { type: string };
-                sectionIds: { type: string; items: { type: string } };
-                effortDays: { type: string[] };
-              };
-            };
+            items: { type: string; properties: Record<string, unknown> };
+          };
+          affected_scope: {
+            type: string;
+            items: { type: string; properties: Record<string, unknown> };
+          };
+          test_viewpoint: {
+            type: string;
+            items: { type: string; properties: Record<string, unknown> };
+          };
+          estimate: {
+            type: string;
+            items: { type: string; properties: Record<string, unknown> };
           };
         };
       };
@@ -71,24 +90,249 @@ describe("WorkersAiDraftingModel", () => {
       items: { type: "string" },
       maxItems: 8,
     });
-    expect(responseFormat.json_schema.properties.items.type).toBe("array");
-    expect(responseFormat.json_schema.properties.items.items.type).toBe(
-      "object",
-    );
+    for (const category of [
+      "requirement",
+      "affected_scope",
+      "test_viewpoint",
+      "estimate",
+    ]) {
+      const categorySchema = responseFormat.json_schema.properties[category];
+      expect(categorySchema.type).toBe("array");
+      expect(categorySchema.items.type).toBe("object");
+      expect(categorySchema.items.properties).toEqual({
+        content: { type: "string" },
+        sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
+        effortDays: { type: ["number", "null"] },
+      });
+    }
     expect(
-      responseFormat.json_schema.properties.items.items.properties.category,
-    ).toEqual({
-      enum: ["requirement", "affected_scope", "test_viewpoint", "estimate"],
+      (responseFormat.json_schema.properties as Record<string, unknown>).items,
+    ).toBeUndefined();
+  });
+
+  it("keeps the matching section in the model input when the request is long", async () => {
+    const { ai, calls } = scriptedAi([
+      '{"action":"search","queries":["宛名"]}',
+      '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
+      ...request,
+      body: "宛名の変更の要件 ".repeat(1000),
+    });
+    await session.nextStep([]);
+    await session.nextStep([
+      {
+        callId: "search-1-0",
+        sections: [
+          {
+            id: "section-address",
+            documentTitle: "仕様書",
+            documentKind: "specification",
+            location: "section-address",
+            body: "宛名の変更は請求書に反映する",
+          },
+        ],
+      },
+    ]);
+    const submitInput = JSON.stringify(calls[1].input);
+    expect(submitInput).toContain("section-address");
+    expect(submitInput).toContain("宛名の変更は請求書に反映する");
+  });
+
+  it("accepts a request whose composed first user message is exactly 11000 characters", async () => {
+    const prefix = `依頼タイトル: ${request.title}\n本文: `;
+    const suffix = `\nシステム: ${request.systemLabel}`;
+    const body = "x".repeat(11000 - prefix.length - suffix.length);
+    const { ai } = scriptedAi(['{"action":"search","queries":["宛名"]}']);
+
+    expect(() =>
+      new WorkersAiDraftingModel(ai, "model-a").startSession({
+        ...request,
+        body,
+      }),
+    ).not.toThrow();
+  });
+
+  it("sends a request whose composed first user message exceeds 11000 characters in full", async () => {
+    const prefix = `依頼タイトル: ${request.title}\n本文: `;
+    const suffix = `\nシステム: ${request.systemLabel}`;
+    const body = "x".repeat(11001 - prefix.length - suffix.length);
+    const { ai, calls } = scriptedAi([
+      '{"action":"search","queries":["宛名"]}',
+    ]);
+
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
+      ...request,
+      body,
+    });
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "search",
+    });
+
+    expect(
+      (calls[0].input as { messages: { role: string; content: string }[] })
+        .messages[1],
+    ).toEqual({ role: "user", content: `${prefix}${body}${suffix}` });
+  });
+
+  it("rejects replies cut off at the output limit in every reply shape", async () => {
+    const cases = [
+      {
+        name: "choices finish reason",
+        result: {
+          response:
+            '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+          choices: [{ finish_reason: "length" }],
+        },
+      },
+      {
+        name: "top-level finish reason",
+        result: {
+          response:
+            '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+          finish_reason: "length",
+        },
+      },
+      {
+        name: "completion token count",
+        result: {
+          response:
+            '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+          usage: { completion_tokens: 4000 },
+        },
+      },
+    ];
+
+    for (const item of cases) {
+      const { ai } = scriptedAiResults([item.result]);
+      const session = new WorkersAiDraftingModel(ai).startSession(request);
+      await expect(session.nextStep([])).rejects.toThrow();
+    }
+  });
+
+  it("rejects incomplete JSON with a drafting reply error", async () => {
+    const { ai } = scriptedAiResults([
+      {
+        response:
+          '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]',
+        choices: [{ finish_reason: "length" }],
+        usage: { completion_tokens: 4000 },
+      },
+    ]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(session.nextStep([])).rejects.toThrow(
+      "invalid drafting reply",
+    );
+  });
+
+  it("accepts replies below the output limit when they stop or have no finish reason", async () => {
+    const cases = [
+      {
+        name: "stop finish reason",
+        result: {
+          response:
+            '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+          choices: [{ finish_reason: "stop" }],
+          usage: { completion_tokens: 3999 },
+        },
+      },
+      {
+        name: "no finish reason",
+        result: {
+          response:
+            '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+          usage: { completion_tokens: 3999 },
+        },
+      },
+    ];
+
+    for (const item of cases) {
+      const { ai } = scriptedAiResults([item.result]);
+      const session = new WorkersAiDraftingModel(ai).startSession(request);
+      await expect(session.nextStep([])).resolves.toEqual({
+        kind: "submit",
+        items: [],
+      });
+    }
+  });
+
+  it("allows several entries per category and instructs the model to itemize distinct criteria", async () => {
+    const { ai, calls } = scriptedAi([
+      '{"action":"submit","requirement":[{"content":"要件","sectionIds":[],"effortDays":null}],"affected_scope":[{"content":"範囲","sectionIds":[],"effortDays":1}],"test_viewpoint":[{"content":"確認","sectionIds":[],"effortDays":null}],"estimate":[{"content":"見積","sectionIds":[],"effortDays":2}]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+
+    const step = await session.nextStep([]);
+    const responseFormat = (calls[0].input as { response_format: unknown })
+      .response_format as {
+      json_schema: {
+        properties: {
+          requirement: { items: { maxItems?: number } };
+        };
+      };
+    };
+    const systemPrompt = (
+      calls[0].input as { messages: { role: string; content: string }[] }
+    ).messages[0]?.content;
+
+    expect(step).toEqual({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "要件",
+          sectionIds: [],
+          effortDays: null,
+        },
+        {
+          category: "affected_scope",
+          content: "範囲",
+          sectionIds: [],
+          effortDays: 1,
+        },
+        {
+          category: "test_viewpoint",
+          content: "確認",
+          sectionIds: [],
+          effortDays: null,
+        },
+        {
+          category: "estimate",
+          content: "見積",
+          sectionIds: [],
+          effortDays: 2,
+        },
+      ],
     });
     expect(
-      responseFormat.json_schema.properties.items.items.properties.content,
-    ).toEqual({ type: "string" });
-    expect(
-      responseFormat.json_schema.properties.items.items.properties.sectionIds,
-    ).toEqual({ type: "array", items: { type: "string" } });
-    expect(
-      responseFormat.json_schema.properties.items.items.properties.effortDays,
-    ).toEqual({ type: ["number", "null"] });
+      responseFormat.json_schema.properties.requirement.items.maxItems,
+    ).not.toBe(1);
+    expect(systemPrompt).toContain("one requirement entry for every goal");
+    expect(systemPrompt).toContain("affected_scope");
+    expect(systemPrompt).toContain("test viewpoint");
+    expect(systemPrompt).toContain("estimate");
+  });
+
+  it("instructs the model to itemize each applicable category", async () => {
+    const { ai, calls } = scriptedAi([
+      '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+
+    await session.nextStep([]);
+
+    const systemPrompt = (
+      calls[0].input as { messages: { role: string; content: string }[] }
+    ).messages[0]?.content;
+
+    expect(systemPrompt).toContain(
+      "one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two",
+    );
   });
 
   it("keeps multi-turn search context within the character budget without duplicating sections per call", async () => {
@@ -96,7 +340,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"search","queries":["一"]}',
       '{"action":"search","queries":["二"]}',
       '{"action":"search","queries":["三"]}',
-      '{"action":"submit","items":[]}',
+      '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -208,7 +452,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"search","queries":["一"]}',
       '{"action":"search","queries":["二"]}',
       '{"action":"search","queries":["三"]}',
-      '{"action":"submit","items":[]}',
+      '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -245,7 +489,13 @@ describe("WorkersAiDraftingModel", () => {
     expect(responseFormat.json_schema.properties.action.enum).toEqual([
       "submit",
     ]);
-    expect(responseFormat.json_schema.required).toContain("items");
+    expect(responseFormat.json_schema.required).toEqual([
+      "action",
+      "requirement",
+      "affected_scope",
+      "test_viewpoint",
+      "estimate",
+    ]);
   });
 
   it("allows another search after a turn with no matching sections", async () => {
@@ -298,13 +548,14 @@ describe("WorkersAiDraftingModel", () => {
       },
       {
         name: "a JSON object wrapped in prose is accepted",
-        reply: 'はい。{"action":"submit","items":[]}',
+        reply:
+          'はい。{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
         expected: { kind: "submit", items: [] },
       },
       {
         name: "submit keeps a validated proposal",
         reply:
-          '{"action":"submit","items":[{"category":"affected_scope","content":"宛名の欄","sectionIds":["s1"],"effortDays":0.5}]}',
+          '{"action":"submit","requirement":[],"affected_scope":[{"content":"宛名の欄","sectionIds":["s1"],"effortDays":0.5}],"test_viewpoint":[],"estimate":[]}',
         expected: {
           kind: "submit",
           items: [
@@ -354,12 +605,19 @@ describe("WorkersAiDraftingModel", () => {
       },
       {
         name: "submit string response",
-        response: '{"action":"submit","items":[]}',
+        response:
+          '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
         expected: { kind: "submit", items: [] },
       },
       {
         name: "submit object response",
-        response: { action: "submit", items: [] },
+        response: {
+          action: "submit",
+          requirement: [],
+          affected_scope: [],
+          test_viewpoint: [],
+          estimate: [],
+        },
         expected: { kind: "submit", items: [] },
       },
     ];
@@ -402,7 +660,6 @@ describe("WorkersAiDraftingModel", () => {
     const cases = [
       "no json at all",
       '{"action":"delete"}',
-      '{"action":"submit","items":[{"category":"unknown","content":"x","sectionIds":[],"effortDays":null}]}',
       '{"action":"search","queries":"not a list"}',
     ];
     for (const reply of cases) {
@@ -412,10 +669,36 @@ describe("WorkersAiDraftingModel", () => {
     }
   });
 
+  it("rejects a submit category that is not an array with the contract error", async () => {
+    const { ai } = scriptedAi([
+      '{"action":"submit","requirement":[],"affected_scope":"not an array","test_viewpoint":[],"estimate":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    await expect(session.nextStep([])).rejects.toThrow("invalid submit");
+  });
+
+  it("omits items for submit categories that are missing", async () => {
+    const { ai } = scriptedAi([
+      '{"action":"submit","requirement":[{"content":"要件","sectionIds":[],"effortDays":null}]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    await expect(session.nextStep([])).resolves.toEqual({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "要件",
+          sectionIds: [],
+          effortDays: null,
+        },
+      ],
+    });
+  });
+
   it("calls the configured model with the conversation and returns search results to it", async () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',
-      '{"action":"submit","items":[]}',
+      '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -441,5 +724,300 @@ describe("WorkersAiDraftingModel", () => {
     expect(calls.map((call) => call.model)).toEqual(["model-a", "model-a"]);
     expect(second.messages.at(-1)?.content).toContain("search-1-0");
     expect(second.messages.at(-1)?.content).toContain("s1");
+  });
+
+  it("retries a recorded submit whose requirement entries have no Japanese characters", async () => {
+    const recordedBadReply =
+      '{"action":"submit","requirement":[{"content":"console UI ","sectionIds":[],"effortDays":null},{"content":"E2E ","sectionIds":[],"effortDays":null},{"content":"non-deterministic failure","sectionIds":[],"effortDays":null},{"content":"consoleOfflineStatusSubmit","sectionIds":["c1b5ecd9-7bd1-4c94-a5a0-c27da399a04c"],"effortDays":null},{"content":"console UI E2E consoleOfflineStatusSubmit fails non-deterministically","sectionIds":["7a0552cb-6d55-4f42-8418-e9354296165c"],"effortDays":null}],"affected_scope":[{"content":"console UI","sectionIds":["c1b5ecd9-7bd1-4c94-a5a0-c27da399a04c"],"effortDays":null},{"content":"E2E test","sectionIds":[],"effortDays":null},{"content":"consoleOfflineStatusSubmit.spec.ts","sectionIds":["c1b5ecd9-7bd1-4c94-a5a0-c27da399a04c"],"effortDays":null}],"test_viewpoint":[{"content":"console UI E2E test","sectionIds":[],"effortDays":null},{"content":"non-deterministic failure","sectionIds":[],"effortDays":null}],"estimate":[{"content":"investigate and fix the non-deterministic failure","sectionIds":[],"effortDays":3}]}';
+    const validReply =
+      '{"action":"submit","requirement":[{"content":"画面の不安定な失敗を修正する","sectionIds":[],"effortDays":null}],"affected_scope":[{"content":"README.md","sectionIds":[],"effortDays":null}],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([recordedBadReply, validReply]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+
+    await expect(session.nextStep([])).resolves.toEqual({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "画面の不安定な失敗を修正する",
+          sectionIds: [],
+          effortDays: null,
+        },
+        {
+          category: "affected_scope",
+          content: "README.md",
+          sectionIds: [],
+          effortDays: null,
+        },
+      ],
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.input).toEqual(calls[0]?.input);
+  });
+
+  it("retries when one requirement entry has no Japanese characters", async () => {
+    const firstReply =
+      '{"action":"submit","requirement":[{"content":"要件は日本語","sectionIds":[],"effortDays":null},{"content":"search-keyword","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const secondReply =
+      '{"action":"submit","requirement":[{"content":"要件は日本語","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([firstReply, secondReply]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "要件は日本語",
+        },
+      ],
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.input).toEqual(calls[0]?.input);
+  });
+
+  it("rejects a second submit whose requirement entry has no Japanese characters", async () => {
+    const nonJapaneseReply =
+      '{"action":"submit","requirement":[{"content":"search-keyword","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([nonJapaneseReply, nonJapaneseReply]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow(
+      "Workers AI submitted non-Japanese requirements",
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.input).toEqual(calls[0]?.input);
+  });
+
+  it("accepts Japanese requirements when another category has no Japanese characters", async () => {
+    const reply =
+      '{"action":"submit","requirement":[{"content":"要件は日本語","sectionIds":[],"effortDays":null}],"affected_scope":[{"content":"README.md","sectionIds":[],"effortDays":null}],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([reply]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "要件は日本語",
+        },
+        {
+          category: "affected_scope",
+          content: "README.md",
+        },
+      ],
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    { name: "string response", response: '{"supported":[0,2]}' },
+    { name: "object response", response: { supported: [0, 2] } },
+  ])(
+    "checks returned citations once after an accepted submit with a $name",
+    async ({ response }) => {
+      const submit =
+        '{"action":"submit","requirement":[{"content":"要件A","sectionIds":["s1","s1b","missing"],"effortDays":null},{"content":"要件B","sectionIds":["s2"],"effortDays":1}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+      const { ai, calls } = scriptedAi([submit, response]);
+      const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+        request,
+      );
+
+      await expect(
+        session.nextStep([
+          {
+            callId: "search-1-0",
+            sections: [
+              {
+                id: "s1",
+                documentTitle: "仕様書",
+                documentKind: "specification",
+                location: "1",
+                body: "A".repeat(900),
+              },
+              {
+                id: "s2",
+                documentTitle: "仕様書",
+                documentKind: "specification",
+                location: "2",
+                body: "B".repeat(900),
+              },
+              {
+                id: "s1b",
+                documentTitle: "仕様書",
+                documentKind: "specification",
+                location: "1b",
+                body: "C".repeat(900),
+              },
+            ],
+          },
+        ]),
+      ).resolves.toEqual({
+        kind: "submit",
+        items: [
+          {
+            category: "requirement",
+            content: "要件A",
+            sectionIds: ["s1", "missing"],
+            effortDays: null,
+          },
+          {
+            category: "requirement",
+            content: "要件B",
+            sectionIds: ["s2"],
+            effortDays: 1,
+          },
+        ],
+      });
+      expect(calls).toHaveLength(2);
+      const checkInput = calls[1]?.input as {
+        messages: { role: string; content: string }[];
+        response_format: unknown;
+      };
+      expect(checkInput.messages).toEqual([
+        {
+          role: "system",
+          content:
+            'You check citations. For each pair decide whether sectionText states something about the specific subject of entry. Sharing only a general word such as worker, log, token or branch is not enough. Reply with exactly one JSON object {"supported":[pair numbers that do]} and nothing else.',
+        },
+        {
+          role: "user",
+          content: JSON.stringify([
+            { pair: 0, entry: "要件A", sectionText: "A".repeat(700) },
+            { pair: 1, entry: "要件A", sectionText: "C".repeat(700) },
+            { pair: 2, entry: "要件B", sectionText: "B".repeat(700) },
+          ]),
+        },
+      ]);
+      expect(checkInput.response_format).toEqual({
+        type: "json_schema",
+        json_schema: {
+          type: "object",
+          required: ["supported"],
+          properties: {
+            supported: { type: "array", items: { type: "integer" } },
+          },
+        },
+      });
+    },
+  );
+
+  it("leaves citations that were never returned by search unchanged and excludes them from checking", async () => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"要件","sectionIds":["returned","never-returned"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([submit, '{"supported":[]}']);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "returned",
+              documentTitle: "仕様書",
+              documentKind: "specification",
+              location: "1",
+              body: "returned section",
+            },
+          ],
+        },
+      ]),
+    ).resolves.toMatchObject({
+      kind: "submit",
+      items: [{ sectionIds: ["never-returned"] }],
+    });
+    expect(JSON.stringify(calls[1]?.input)).not.toContain("never-returned");
+  });
+
+  it("does not check when no item cites a returned section", async () => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"要件","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([submit]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "returned",
+              documentTitle: "仕様書",
+              documentKind: "specification",
+              location: "1",
+              body: "returned section",
+            },
+          ],
+        },
+      ]),
+    ).resolves.toMatchObject({ kind: "submit" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    { name: "missing supported", response: "{}" },
+    { name: "non-integer supported", response: '{"supported":["0"]}' },
+  ])("rejects a citation check with $name", async ({ response }) => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"要件","sectionIds":["s1"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai } = scriptedAi([submit, response]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "s1",
+              documentTitle: "仕様書",
+              documentKind: "specification",
+              location: "1",
+              body: "section",
+            },
+          ],
+        },
+      ]),
+    ).rejects.toThrow("invalid citation check");
+  });
+
+  it("rejects a citation check stopped for length with the existing error", async () => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"要件","sectionIds":["s1"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai } = scriptedAiResults([
+      { response: submit },
+      {
+        response: '{"supported":[0]}',
+        choices: [{ finish_reason: "length" }],
+      },
+    ]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "s1",
+              documentTitle: "仕様書",
+              documentKind: "specification",
+              location: "1",
+              body: "section",
+            },
+          ],
+        },
+      ]),
+    ).rejects.toThrow("Workers AI stopped for length");
   });
 });
