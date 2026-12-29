@@ -139,10 +139,51 @@ describe("WorkersAiDraftingModel", () => {
     expect(submitInput).toContain("宛名の変更は請求書に反映する");
   });
 
-  it("accepts a request whose composed first user message is exactly 11000 characters", async () => {
+  it("keeps a found section in a bounded drafting input for a maximum-length request", async () => {
+    const { ai, calls } = scriptedAi([
+      '{"action":"search","queries":["宛名"]}',
+      '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
+      ...request,
+      body: "依頼本文 ".repeat(5000),
+    });
+
+    await session.nextStep([]);
+    await session.nextStep([
+      {
+        callId: "search-1-0",
+        sections: [
+          {
+            id: "found-section",
+            documentTitle: "仕様書",
+            documentKind: "specification",
+            location: "found-section",
+            body: "最大長の依頼でも残る検索結果",
+          },
+        ],
+      },
+    ]);
+
+    const draftingCall = calls[1];
+    if (!draftingCall) throw new Error("missing drafting call");
+    const messages = (
+      draftingCall.input as {
+        messages: { content: string }[];
+      }
+    ).messages;
+    expect(messages.map((message) => message.content).join(" ")).toContain(
+      "最大長の依頼でも残る検索結果",
+    );
+    expect(
+      messages.reduce((total, message) => total + message.content.length, 0),
+    ).toBeLessThanOrEqual(21000);
+  });
+
+  it("accepts a request whose composed first user message is exactly 11500 characters", async () => {
     const prefix = `依頼タイトル: ${request.title}\n本文: `;
     const suffix = `\nシステム: ${request.systemLabel}`;
-    const body = "x".repeat(11000 - prefix.length - suffix.length);
+    const body = "x".repeat(11500 - prefix.length - suffix.length);
     const { ai } = scriptedAi(['{"action":"search","queries":["宛名"]}']);
 
     expect(() =>
@@ -153,10 +194,10 @@ describe("WorkersAiDraftingModel", () => {
     ).not.toThrow();
   });
 
-  it("sends a request whose composed first user message exceeds 11000 characters in full", async () => {
+  it("caps a request whose composed first user message exceeds 11500 characters", async () => {
     const prefix = `依頼タイトル: ${request.title}\n本文: `;
     const suffix = `\nシステム: ${request.systemLabel}`;
-    const body = "x".repeat(11001 - prefix.length - suffix.length);
+    const body = "x".repeat(11501 - prefix.length - suffix.length);
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',
     ]);
@@ -172,7 +213,10 @@ describe("WorkersAiDraftingModel", () => {
     expect(
       (calls[0].input as { messages: { role: string; content: string }[] })
         .messages[1],
-    ).toEqual({ role: "user", content: `${prefix}${body}${suffix}` });
+    ).toEqual({
+      role: "user",
+      content: `${prefix}${body.slice(0, 11500 - prefix.length)}`,
+    });
   });
 
   it("rejects replies cut off at the output limit in every reply shape", async () => {
@@ -569,7 +613,7 @@ describe("WorkersAiDraftingModel", () => {
             {
               category: "affected_scope",
               content: "宛名の欄",
-              sectionIds: ["s1"],
+              sectionIds: [],
               effortDays: 0.5,
             },
           ],
@@ -770,7 +814,7 @@ describe("WorkersAiDraftingModel", () => {
         },
       ],
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(calls[1]?.input).toEqual(calls[0]?.input);
   });
 
@@ -797,7 +841,7 @@ describe("WorkersAiDraftingModel", () => {
         },
       ],
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(calls[1]?.input).toEqual(calls[0]?.input);
   });
 
@@ -840,7 +884,7 @@ describe("WorkersAiDraftingModel", () => {
         },
       ],
     });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 
   it.each([
@@ -897,7 +941,7 @@ describe("WorkersAiDraftingModel", () => {
           {
             category: "requirement",
             content: "要件A",
-            sectionIds: ["s1", "missing"],
+            sectionIds: ["s1"],
             effortDays: null,
           },
           {
@@ -980,7 +1024,7 @@ describe("WorkersAiDraftingModel", () => {
       ]),
     ).resolves.toMatchObject({
       kind: "submit",
-      items: [{ sectionIds: ["never-returned"] }],
+      items: [{ sectionIds: [] }],
     });
     expect(JSON.stringify(calls[1]?.input)).not.toContain("never-returned");
   });
@@ -1231,14 +1275,14 @@ describe("WorkersAiDraftingModel", () => {
     const checkMessages = (
       checkCall.input as { messages: { content: string }[] }
     ).messages;
-    expect(draftingMessages[1]?.content.length).toBeLessThanOrEqual(10000);
+    expect(draftingMessages[1]?.content.length).toBeLessThanOrEqual(11500);
     expect(checkMessages[1]?.content.length).toBeLessThanOrEqual(18000);
     expect(
       draftingMessages.reduce(
         (total, message) => total + message.content.length,
         0,
       ),
-    ).toBeLessThanOrEqual(20000);
+    ).toBeLessThanOrEqual(21000);
     expect(
       checkMessages.reduce(
         (total, message) => total + message.content.length,
@@ -1251,14 +1295,14 @@ describe("WorkersAiDraftingModel", () => {
     const submit = JSON.stringify({
       action: "submit",
       requirement: [
-        {
-          content: "保管条件を確認する",
-          sectionIds: Array.from(
-            { length: 10 },
-            (_, index) => `section-${index}`,
-          ),
+        ...Array.from({ length: 5 }, (_, itemIndex) => ({
+          content: `保管条件${itemIndex + 1}を確認する`,
+          sectionIds: [
+            `section-${itemIndex * 2}`,
+            `section-${itemIndex * 2 + 1}`,
+          ],
           effortDays: null,
-        },
+        })),
       ],
       affected_scope: [],
       test_viewpoint: [],
@@ -1266,8 +1310,8 @@ describe("WorkersAiDraftingModel", () => {
     });
     const { ai, calls } = scriptedAi([
       submit,
-      '{"consistent":[0],"supported":[0,1,2,3,4,5,6,7,8,9]}',
-      '{"supported":[0,1,2,3,4,5,6,7,8,9]}',
+      '{"consistent":[0,1,2,3,4],"supported":[0,1,2,3,4,5,6,7]}',
+      '{"supported":[8,9]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1289,12 +1333,12 @@ describe("WorkersAiDraftingModel", () => {
     ).resolves.toMatchObject({
       kind: "submit",
       items: [
-        {
-          sectionIds: Array.from(
-            { length: 10 },
-            (_, index) => `section-${index}`,
-          ),
-        },
+        ...Array.from({ length: 5 }, (_, itemIndex) => ({
+          sectionIds: [
+            `section-${itemIndex * 2}`,
+            `section-${itemIndex * 2 + 1}`,
+          ],
+        })),
       ],
     });
     expect(calls).toHaveLength(3);
@@ -1318,7 +1362,7 @@ describe("WorkersAiDraftingModel", () => {
     expect(pairs).toEqual(Array.from({ length: 10 }, (_, index) => index));
   });
 
-  it("removes citations that do not fit in two bounded check calls", async () => {
+  it("keeps at most two citations per drafted item", async () => {
     const sectionIds = Array.from(
       { length: 20 },
       (_, index) => `large-${index}`,
@@ -1350,9 +1394,9 @@ describe("WorkersAiDraftingModel", () => {
     const result = await session.nextStep([{ callId: "search-1-0", sections }]);
     expect(result).toMatchObject({
       kind: "submit",
-      items: [{ sectionIds: [] }],
+      items: [{ sectionIds: ["large-0", "large-1"] }],
     });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
   });
 
   it("throws before checking when request and entries exceed the check budget", async () => {
