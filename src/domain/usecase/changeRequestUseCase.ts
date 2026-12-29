@@ -251,6 +251,20 @@ function tenantFor(
     throw new DomainError("forbidden", "この操作の権限がありません");
   return tenant;
 }
+async function requireAssignableUser(
+  dependencies: Dependencies,
+  tenantId: string,
+  userId: string,
+): Promise<void> {
+  const user = await dependencies.users.findById(userId);
+  if (
+    !user ||
+    user.tenantId !== tenantId ||
+    user.status !== "active" ||
+    !(await repository(dependencies).userCanBeAssignee(tenantId, userId))
+  )
+    throw new DomainError("invalid", "担当者が不正です");
+}
 function monthStart(now: Date): string {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
@@ -334,6 +348,12 @@ export async function changeRequestCreate(
     )
       throw new DomainError("forbidden", "顧客の範囲外です");
   }
+  if (input.assignedUserId)
+    await requireAssignableUser(
+      dependencies,
+      tenant.tenantId,
+      input.assignedUserId,
+    );
   await checkLimit(dependencies, tenant.tenantId);
   const value = {
     id: crypto.randomUUID(),
@@ -486,19 +506,8 @@ export async function changeRequestAssign(
       )))
   )
     throw new DomainError("not_found", "改修依頼が見つかりません");
-  if (assignedUserId) {
-    const user = await dependencies.users.findById(assignedUserId);
-    if (
-      !user ||
-      user.tenantId !== tenant.tenantId ||
-      user.status !== "active" ||
-      !(await repository(dependencies).userCanBeAssignee(
-        tenant.tenantId,
-        assignedUserId,
-      ))
-    )
-      throw new DomainError("invalid", "担当者が不正です");
-  }
+  if (assignedUserId)
+    await requireAssignableUser(dependencies, tenant.tenantId, assignedUserId);
   if (request.assignedUserId === assignedUserId) return request;
   await repository(dependencies).changeRequestUpdateAssignee(
     tenant.tenantId,

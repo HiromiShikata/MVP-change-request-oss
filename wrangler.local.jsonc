@@ -5,7 +5,8 @@
   "compatibility_date": "2026-12-01",
   "vars": {
     "APP_ORIGIN": "http://localhost:8787",
-    "DRAFTING_PROVIDER": "workers-ai"
+    "DRAFTING_PROVIDER": "workers-ai",
+    "CREDENTIAL_ATTEMPT_LIMIT": "disabled"
   },
   "ai": { "binding": "AI", "remote": true },
   "assets": {

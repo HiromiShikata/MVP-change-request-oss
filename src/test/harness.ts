@@ -71,6 +71,9 @@ export async function createTestHarness(): Promise<TestHarness> {
   const environment = platform.env as TestEnvironment;
   const draftMessages: unknown[] = [];
   environment.ENVIRONMENT = "local";
+  environment.CREDENTIAL_PAIR_RATE_LIMITER = undefined;
+  environment.CREDENTIAL_IP_RATE_LIMITER = undefined;
+  environment.CREDENTIAL_ATTEMPT_LIMIT = "disabled";
   environment.ASSETS = {
     fetch: async () => new Response("asset"),
   } as unknown as Fetcher;
