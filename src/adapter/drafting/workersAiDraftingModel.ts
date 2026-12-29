@@ -133,10 +133,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
     const requestPrefix = `依頼タイトル: ${request.title}\n本文: `;
     const requestSuffix = `\nシステム: ${request.systemLabel ?? "未指定"}`;
     const completeRequest = `${requestPrefix}${request.body}${requestSuffix}`;
-    const initialRequest =
-      completeRequest.length <= MAX_REQUEST_CHARACTERS
-        ? completeRequest
-        : truncate(`${requestPrefix}${request.body}`, MAX_REQUEST_CHARACTERS);
+    const initialRequest = completeRequest;
     const assistantHistory: string[] = [];
     const knownSections = new Map<
       string,
@@ -156,6 +153,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
       nextStep: async (
         results: DraftingSearchResult[],
       ): Promise<DraftingStep> => {
+        if (initialRequest.length > MAX_REQUEST_CHARACTERS)
+          throw new Error("Workers AI request is too long to draft");
         const currentTurnIds: string[] = [];
         for (const result of results) {
           for (const section of result.sections) {
