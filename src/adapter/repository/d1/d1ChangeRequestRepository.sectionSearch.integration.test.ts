@@ -41,6 +41,46 @@ describe("D1 change request section search", { timeout: 60000 }, () => {
     await harness.close();
   });
 
+  it("keeps blank and short queries on their current behavior", async () => {
+    await harness.env.DB.prepare(
+      "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    )
+      .bind(
+        "document-a",
+        tenantId,
+        "Specification",
+        "specification",
+        null,
+        "hash-a",
+        "succeeded",
+        null,
+        "spec.md",
+        new Date().toISOString(),
+      )
+      .run();
+    await harness.env.DB.prepare(
+      "INSERT INTO document_sections(id,tenant_id,document_id,position,location,body) VALUES(?,?,?,?,?,?)",
+    )
+      .bind("section-a", tenantId, "document-a", 0, "1", "a ab")
+      .run();
+
+    await expect(
+      repository.sectionSearch({ tenantId, customerSystemId: null }, ""),
+    ).resolves.toEqual([
+      expect.objectContaining({ id: "section-a", body: "a ab" }),
+    ]);
+    await expect(
+      repository.sectionSearch({ tenantId, customerSystemId: null }, "a"),
+    ).resolves.toEqual([
+      expect.objectContaining({ id: "section-a", body: "a ab" }),
+    ]);
+    await expect(
+      repository.sectionSearch({ tenantId, customerSystemId: null }, "ab"),
+    ).resolves.toEqual([
+      expect.objectContaining({ id: "section-a", body: "a ab" }),
+    ]);
+  });
+
   it("ranks short queries while blank queries keep matching tenant sections", async () => {
     await harness.env.DB.prepare(
       "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",

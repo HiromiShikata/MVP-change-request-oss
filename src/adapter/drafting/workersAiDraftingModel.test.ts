@@ -144,9 +144,11 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"search","queries":["宛名"]}',
       '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
     ]);
+    const prefix = `依頼タイトル: ${request.title}\n本文: `;
+    const suffix = `\nシステム: ${request.systemLabel}`;
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
       ...request,
-      body: "依頼本文 ".repeat(5000),
+      body: "x".repeat(11500 - prefix.length - suffix.length),
     });
 
     await session.nextStep([]);
@@ -184,20 +186,6 @@ describe("WorkersAiDraftingModel", () => {
     const prefix = `依頼タイトル: ${request.title}\n本文: `;
     const suffix = `\nシステム: ${request.systemLabel}`;
     const body = "x".repeat(11500 - prefix.length - suffix.length);
-    const { ai } = scriptedAi(['{"action":"search","queries":["宛名"]}']);
-
-    expect(() =>
-      new WorkersAiDraftingModel(ai, "model-a").startSession({
-        ...request,
-        body,
-      }),
-    ).not.toThrow();
-  });
-
-  it("caps a request whose composed first user message exceeds 11500 characters", async () => {
-    const prefix = `依頼タイトル: ${request.title}\n本文: `;
-    const suffix = `\nシステム: ${request.systemLabel}`;
-    const body = "x".repeat(11501 - prefix.length - suffix.length);
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',
     ]);
@@ -209,14 +197,30 @@ describe("WorkersAiDraftingModel", () => {
     await expect(session.nextStep([])).resolves.toMatchObject({
       kind: "search",
     });
-
+    const draftingCall = calls[0];
+    if (!draftingCall) throw new Error("missing drafting call");
     expect(
-      (calls[0].input as { messages: { role: string; content: string }[] })
+      (draftingCall.input as { messages: { role: string; content: string }[] })
         .messages[1],
-    ).toEqual({
-      role: "user",
-      content: `${prefix}${body.slice(0, 11500 - prefix.length)}`,
+    ).toEqual({ role: "user", content: `${prefix}${body}${suffix}` });
+  });
+
+  it("rejects a request whose composed first user message exceeds 11500 characters", async () => {
+    const prefix = `依頼タイトル: ${request.title}\n本文: `;
+    const suffix = `\nシステム: ${request.systemLabel}`;
+    const body = "x".repeat(11501 - prefix.length - suffix.length);
+    const { ai, calls } = scriptedAi([
+      '{"action":"search","queries":["宛名"]}',
+    ]);
+
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
+      ...request,
+      body,
     });
+    await expect(session.nextStep([])).rejects.toThrow(
+      "Workers AI request is too long to draft",
+    );
+    expect(calls).toHaveLength(0);
   });
 
   it("rejects replies cut off at the output limit in every reply shape", async () => {
@@ -1252,7 +1256,11 @@ describe("WorkersAiDraftingModel", () => {
   });
 
   it("caps request text and check prompts within the per-draft bounds", async () => {
-    const longRequest = "依頼本文 ".repeat(3000);
+    const prefix = `依頼タイトル: ${request.title}\n本文: `;
+    const suffix = `\nシステム: ${request.systemLabel}`;
+    const maximumLengthRequest = "x".repeat(
+      11500 - prefix.length - suffix.length,
+    );
     const submit =
       '{"action":"submit","requirement":[{"content":"保管条件を確認する","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
     const { ai, calls } = scriptedAi([
@@ -1261,7 +1269,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
       ...request,
-      body: longRequest,
+      body: maximumLengthRequest,
     });
 
     await session.nextStep([]);
