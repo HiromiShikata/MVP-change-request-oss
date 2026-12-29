@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   type Subscription,
   subscriptionNotificationAccept,
+  subscriptionNotificationChangedOutcome,
+  subscriptionNotificationRejectedOutcome,
   subscriptionSettleEnding,
   subscriptionTenantDataDeletionDueAt,
 } from "@/domain/entity/subscription";
@@ -226,6 +228,87 @@ describe("subscription", () => {
           contractEndedAt: endedAt,
         }),
       ).toBe(dueAt);
+    },
+  );
+});
+
+describe("subscription notification outcome", () => {
+  const endedSubscription: Subscription = {
+    ...baseSubscription("ended"),
+    currentPeriodStartAt: "2026-11-01T00:00:00.000Z",
+    currentPeriodEndAt: "2026-11-30T00:00:00.000Z",
+    contractEndedAt: "2026-11-30T00:00:00.000Z",
+  };
+
+  it.each([
+    [
+      "a period that starts after the contract ended",
+      "2026-12-01T00:00:00.000Z",
+      "2026-12-31T00:00:00.000Z",
+    ],
+    [
+      "a period that starts before the contract ended",
+      "2026-11-01T00:00:00.000Z",
+      "2026-11-30T00:00:00.000Z",
+    ],
+  ] as const)(
+    "keeps an ended contract ended when a payment succeeds for %s",
+    (_label, paidPeriodStartAt, paidPeriodEndAt) => {
+      const result = subscriptionNotificationAccept(endedSubscription, {
+        notificationId: "notification-after-end",
+        occurredAt: "2027-01-02T00:00:00.000Z",
+        tenantId: "tenant-1",
+        kind: "payment_succeeded",
+        planCode: "middle",
+        paidPeriodStartAt,
+        paidPeriodEndAt,
+      });
+      expect(result.accepted).toBe(true);
+      expect(result.subscription).toEqual({
+        ...endedSubscription,
+        lastNotificationOccurredAt: "2027-01-02T00:00:00.000Z",
+        notificationIdsAtLastOccurredAt: ["notification-after-end"],
+      });
+    },
+  );
+
+  it("reports a repeated notification as already received and an older one as not relevant", () => {
+    const subscription = {
+      ...baseSubscription("active"),
+      notificationIdsAtLastOccurredAt: ["notification-1"],
+      lastNotificationOccurredAt: "2026-11-02T00:00:00.000Z",
+    };
+    expect(
+      subscriptionNotificationRejectedOutcome(subscription, {
+        notificationId: "notification-1",
+        occurredAt: "2026-11-02T00:00:00.000Z",
+        tenantId: "tenant-1",
+        kind: "payment_failed",
+      }),
+    ).toBe("already_received");
+    expect(
+      subscriptionNotificationRejectedOutcome(subscription, {
+        notificationId: "notification-0",
+        occurredAt: "2026-11-01T00:00:00.000Z",
+        tenantId: "tenant-1",
+        kind: "payment_failed",
+      }),
+    ).toBe("not_relevant");
+  });
+
+  it.each([
+    ["active", "active", "not_relevant"],
+    ["active", "suspended", "applied"],
+    ["ended", "ended", "not_relevant"],
+  ] as const)(
+    "reports a change from %s to %s as %s",
+    (beforeStatus, afterStatus, expected) => {
+      expect(
+        subscriptionNotificationChangedOutcome(baseSubscription(beforeStatus), {
+          ...baseSubscription(beforeStatus),
+          status: afterStatus,
+        }),
+      ).toBe(expected);
     },
   );
 });

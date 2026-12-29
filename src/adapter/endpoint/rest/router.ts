@@ -851,3 +851,17 @@ export async function routeRequest(
     actor,
   );
 }
+
+export function routePatternOf(method: string, pathname: string): string {
+  const found = [...PUBLIC_ROUTES, ...PROTECTED_ROUTES].find(
+    (route) => route.method === method && route.pattern.test(pathname),
+  );
+  if (!found) {
+    return "unmatched";
+  }
+  return found.pattern.source
+    .replace(/^\^/, "")
+    .replace(/\$$/, "")
+    .replace(/\\\//g, "/")
+    .replace(/\(\[\^\/\]\+\)/g, ":id");
+}

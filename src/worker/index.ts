@@ -9,7 +9,11 @@ import {
   credentialAttemptRejection,
 } from "../adapter/endpoint/rest/credentialAttemptLimit";
 import { responseError, responseJson } from "../adapter/endpoint/rest/response";
-import { routeRequest } from "../adapter/endpoint/rest/router";
+import { routePatternOf, routeRequest } from "../adapter/endpoint/rest/router";
+import {
+  operatorMailSenderOf,
+  reportUnhandledError,
+} from "../adapter/error-report/reportUnhandledError";
 import { AwsSesMailer } from "../adapter/mail/awsSesMailer";
 import { ConsoleMailer } from "../adapter/mail/consoleMailer";
 import { UnavailableMailer } from "../adapter/mail/unavailableMailer";
@@ -18,6 +22,7 @@ import { D1CustomerRepository } from "../adapter/repository/d1/d1CustomerReposit
 import { D1CustomerSystemRepository } from "../adapter/repository/d1/d1CustomerSystemRepository";
 import { D1DocumentRepository } from "../adapter/repository/d1/d1DocumentRepository";
 import { D1FileImportRepository } from "../adapter/repository/d1/d1FileImportRepository";
+import { D1OperatorErrorNotificationRepository } from "../adapter/repository/d1/d1OperatorErrorNotificationRepository";
 import { D1OrganizationRepository } from "../adapter/repository/d1/d1OrganizationRepository";
 import { D1PasswordResetTokenRepository } from "../adapter/repository/d1/d1PasswordResetTokenRepository";
 import { D1RoleRepository } from "../adapter/repository/d1/d1RoleRepository";
@@ -113,6 +118,35 @@ export function dependenciesOf(env: Env, origin: string): Dependencies {
   };
 }
 
+async function sendOperatorErrorDigest(env: Env): Promise<void> {
+  if (!env.OPERATOR_EMAIL) return;
+  const repository = new D1OperatorErrorNotificationRepository(env.DB);
+  const digests = await repository.listUnreported();
+  const sender = operatorMailSenderOf(env);
+  for (const digest of digests) {
+    try {
+      await sender.send(
+        env.OPERATOR_EMAIL,
+        `[改修依頼管理] 処理されなかったエラーの日次集計: ${digest.place}`,
+        [
+          `場所: ${digest.place}`,
+          `エラーの種類: ${digest.errorName}`,
+          `未報告の発生回数: ${digest.occurrences}`,
+          `最初の発生時刻（UTC）: ${digest.firstOccurredAt}`,
+          `最後の発生時刻（UTC）: ${digest.lastOccurredAt}`,
+        ].join("\n"),
+      );
+      await repository.markReported(digest);
+    } catch (error) {
+      console.error(
+        "operator error digest was not delivered",
+        digest.fingerprint,
+        error,
+      );
+    }
+  }
+}
+
 export async function handleRequest(
   request: Request,
   env: Env,
@@ -143,7 +177,16 @@ export async function handleRequest(
       return responseError(error);
     }
     console.error(error);
-    return responseJson({ error: "処理に失敗しました" }, 500);
+    const reportId = await reportUnhandledError(
+      env,
+      `${request.method} ${routePatternOf(request.method, url.pathname)}`,
+      error,
+    );
+    return responseJson(
+      { error: "処理に失敗しました" },
+      500,
+      reportId === null ? {} : { "x-error-report-id": reportId },
+    );
   }
 }
 
@@ -157,10 +200,30 @@ export default {
         tenantId: string;
         changeRequestId: string;
       };
-      await changeRequestDraftRun(
-        dependenciesOf(env, env.APP_ORIGIN ?? ""),
-        body,
-      );
+      try {
+        await changeRequestDraftRun(
+          dependenciesOf(env, env.APP_ORIGIN ?? ""),
+          body,
+        );
+      } catch (error) {
+        if (!(error instanceof DomainError)) {
+          console.error(error);
+          await reportUnhandledError(
+            env,
+            "queue mvp-change-request-drafts",
+            error,
+          );
+        }
+        throw error;
+      }
+    }
+  },
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    if (!env.OPERATOR_EMAIL) return;
+    try {
+      await sendOperatorErrorDigest(env);
+    } catch (error) {
+      console.error("operator error digest was not delivered", error);
     }
   },
 } satisfies ExportedHandler<Env>;

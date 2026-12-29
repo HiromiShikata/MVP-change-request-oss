@@ -2,14 +2,21 @@ import { type Actor, actorRequireOwner } from "@/domain/entity/actor";
 import { DomainError } from "@/domain/entity/domainError";
 import {
   subscriptionNotificationAccept,
+  subscriptionNotificationChangedOutcome,
+  subscriptionNotificationRejectedOutcome,
   subscriptionSettleEnding,
   subscriptionTenantDataDeletionDueAt,
 } from "@/domain/entity/subscription";
 import { subscriptionAccessDecide } from "@/domain/entity/subscriptionAccess";
 import type { SubscriptionPlanCode } from "@/domain/entity/subscriptionPlan";
+import { subscriptionReturnUrlsBuild } from "@/domain/entity/subscriptionReturnUrls";
 import type { PaymentSessionUrl } from "./adapter-interface/paymentGateway";
 import type { TenantDataExportFile } from "./adapter-interface/tenantDataExporter";
+import type { SubscriptionBillingDependencies } from "./subscriptionBillingDependencies";
 import type { SubscriptionDependencies } from "./subscriptionDependencies";
+
+export type SubscriptionNotificationOutcome =
+  "applied" | "already_received" | "not_relevant" | "signature_invalid";
 
 const SUBSCRIPTION_WRITE_ATTEMPTS = 3;
 
@@ -30,7 +37,7 @@ export class TenantDataDeletionFailedError extends Error {
 }
 
 export async function subscriptionCheckoutStart(
-  dependencies: SubscriptionDependencies,
+  dependencies: SubscriptionBillingDependencies,
   actor: Actor,
   planCode: SubscriptionPlanCode,
 ): Promise<PaymentSessionUrl> {
@@ -44,6 +51,7 @@ export async function subscriptionCheckoutStart(
   const session = await dependencies.paymentGateway.createCardCheckoutSession({
     tenantId: tenantActor.tenantId,
     planCode,
+    returnUrls: subscriptionCheckoutReturnUrls(dependencies.publicOrigin),
   });
   if (existing === null) {
     const created = await dependencies.subscriptions.create({
@@ -70,7 +78,7 @@ export async function subscriptionCheckoutStart(
 }
 
 export async function subscriptionBillingPortalOpen(
-  dependencies: SubscriptionDependencies,
+  dependencies: SubscriptionBillingDependencies,
   actor: Actor,
 ): Promise<PaymentSessionUrl> {
   const tenantActor = actorRequireOwner(actor);
@@ -87,18 +95,31 @@ export async function subscriptionBillingPortalOpen(
   });
   if (!access.allowed)
     throw new DomainError("forbidden", "請求情報にアクセスできません");
-  return dependencies.paymentGateway.createCustomerPortalSession(
-    tenantActor.tenantId,
-  );
+  return dependencies.paymentGateway.createCustomerPortalSession({
+    tenantId: tenantActor.tenantId,
+    returnUrl: subscriptionReturnUrlsBuild(dependencies.publicOrigin)
+      .billingPortalReturnUrl,
+  });
+}
+
+export function subscriptionCheckoutReturnUrls(publicOrigin: string) {
+  const urls = subscriptionReturnUrlsBuild(publicOrigin);
+  return {
+    successUrl: urls.checkoutSuccessUrl,
+    cancelUrl: urls.checkoutCancelUrl,
+  };
 }
 
 export async function subscriptionNotificationApply(
   dependencies: SubscriptionDependencies,
   request: { payload: string; signature: string },
-): Promise<{ accepted: boolean }> {
-  const notification =
+): Promise<{ outcome: SubscriptionNotificationOutcome }> {
+  const parsed =
     await dependencies.paymentGateway.parseVerifiedNotification(request);
-  if (notification === null) return { accepted: false };
+  if (parsed.outcome === "signature_invalid")
+    return { outcome: "signature_invalid" };
+  if (parsed.outcome === "not_relevant") return { outcome: "not_relevant" };
+  const notification = parsed.notification;
   for (let attempt = 1; attempt <= SUBSCRIPTION_WRITE_ATTEMPTS; attempt++) {
     const subscription = await dependencies.subscriptions.findByTenantId(
       notification.tenantId,
@@ -106,12 +127,22 @@ export async function subscriptionNotificationApply(
     if (subscription === null)
       throw new DomainError("not_found", "サブスクリプションがありません");
     const result = subscriptionNotificationAccept(subscription, notification);
-    if (!result.accepted) return { accepted: false };
+    if (!result.accepted)
+      return {
+        outcome: subscriptionNotificationRejectedOutcome(
+          subscription,
+          notification,
+        ),
+      };
+    const outcome = subscriptionNotificationChangedOutcome(
+      subscription,
+      result.subscription,
+    );
     const saved = await dependencies.subscriptions.replaceIfVersion(
       { ...result.subscription, version: subscription.version + 1 },
       subscription.version,
     );
-    if (saved) return { accepted: true };
+    if (saved) return { outcome };
   }
   throw subscriptionConflictError();
 }

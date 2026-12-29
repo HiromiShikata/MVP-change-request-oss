@@ -14,10 +14,12 @@ export type SubscriptionLimitDecision =
 export function subscriptionUserAdditionDecide(input: {
   subscription: Subscription | null;
   currentUserCount: number;
+  addingUserCount?: number;
 }): SubscriptionLimitDecision {
   if (input.subscription === null) return { allowed: true };
   const limit = SUBSCRIPTION_PLANS[input.subscription.planCode].userLimit;
-  return input.currentUserCount >= limit
+  const addingUserCount = input.addingUserCount ?? 1;
+  return input.currentUserCount + addingUserCount > limit
     ? { allowed: false, reason: "user_limit_reached", limit }
     : { allowed: true };
 }
