@@ -40,7 +40,13 @@ function invitationLookupRequest(): Request {
 }
 
 function envWith(bindings: Partial<Env>): Env {
-  return { ...harness.env, ...bindings } as unknown as Env;
+  return {
+    ...harness.env,
+    CREDENTIAL_ATTEMPT_LIMIT: undefined,
+    CREDENTIAL_PAIR_RATE_LIMITER: undefined,
+    CREDENTIAL_IP_RATE_LIMITER: undefined,
+    ...bindings,
+  } as unknown as Env;
 }
 
 describe("credential attempt limit in the worker", { timeout: 60000 }, () => {
@@ -82,8 +88,13 @@ describe("credential attempt limit in the worker", { timeout: 60000 }, () => {
       expectedStatus: 200,
     },
     {
-      name: "without limiter bindings the login works as before",
+      name: "without limiter bindings the login is refused with 503",
       bindings: {},
+      expectedStatus: 503,
+    },
+    {
+      name: "with the local development setting the login works without limits",
+      bindings: { CREDENTIAL_ATTEMPT_LIMIT: "disabled" },
       expectedStatus: 200,
     },
   ])("login: $name", async ({ bindings, expectedStatus }) => {

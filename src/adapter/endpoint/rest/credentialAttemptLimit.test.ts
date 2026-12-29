@@ -143,12 +143,39 @@ describe("credential attempt limit", () => {
     expect(response?.status).toBe(429);
   });
 
-  it("applies no limit when no limiter binding is configured", async () => {
+  it("refuses a covered entry with 503 when a limiter binding is missing", async () => {
     const response = await credentialAttemptRejection(
       requestOf("POST", "/api/auth/login", {
         email: "user@example.com",
         password: "x",
       }),
+      {},
+    );
+    expect(response?.status).toBe(503);
+  });
+
+  it("refuses a covered entry with 503 when only one binding is present", async () => {
+    const response = await credentialAttemptRejection(
+      requestOf("GET", "/api/invitations/token-value"),
+      { address: recordingLimiter(true) },
+    );
+    expect(response?.status).toBe(503);
+  });
+
+  it("applies no limit when the local development setting disables it", async () => {
+    const response = await credentialAttemptRejection(
+      requestOf("POST", "/api/auth/login", {
+        email: "user@example.com",
+        password: "x",
+      }),
+      "disabled",
+    );
+    expect(response).toBeNull();
+  });
+
+  it("leaves uncovered routes alone when a binding is missing", async () => {
+    const response = await credentialAttemptRejection(
+      requestOf("GET", "/api/auth/session"),
       {},
     );
     expect(response).toBeNull();

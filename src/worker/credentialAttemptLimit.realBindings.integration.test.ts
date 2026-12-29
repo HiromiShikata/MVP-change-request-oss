@@ -26,6 +26,7 @@ let platform: Awaited<ReturnType<typeof getPlatformProxy>>;
 function envWithDeclaredBindings(): Env {
   return {
     ...harness.env,
+    CREDENTIAL_ATTEMPT_LIMIT: undefined,
     CREDENTIAL_PAIR_RATE_LIMITER: platform.env
       .CREDENTIAL_PAIR_RATE_LIMITER as Env["CREDENTIAL_PAIR_RATE_LIMITER"],
     CREDENTIAL_IP_RATE_LIMITER: platform.env
