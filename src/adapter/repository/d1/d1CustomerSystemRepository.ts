@@ -28,7 +28,7 @@ export class D1CustomerSystemRepository implements CustomerSystemRepository {
       .join(" OR ");
     return `EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND (${clauses}))`;
   }
-  private async unrestricted(
+  async unrestricted(
     tenantId: string,
     actorId: string,
     scopes: CustomerPermissionScope[],
