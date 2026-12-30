@@ -33,3 +33,15 @@ export const QuotedBody: StoryObj<typeof meta> = {
     },
   },
 };
+
+export const MarkdownLinkLocation: StoryObj<typeof meta> = {
+  args: {
+    section: {
+      ...section,
+      documentTitle: "CHANGELOG.md",
+      location:
+        "[2.308.0](https://github.com/example/sample-tool/compare/v2.307.1...v2.308.0) (2026-12-27) / / Features",
+      body: "- Improve the sample tool's feature summary.",
+    },
+  },
+};

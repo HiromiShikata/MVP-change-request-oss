@@ -41,3 +41,37 @@ export const Confirmed: StoryObj<typeof meta> = {
     },
   },
 };
+
+export const ItemMarkupAndEffort: StoryObj<typeof meta> = {
+  args: {
+    onItemEdit: async () => undefined,
+    onItemConfirm: async () => undefined,
+    onItemEffort: async () => undefined,
+    request: {
+      id: "request",
+      title: "Sample change request",
+      body: "## Problem\n\n- Review the requirements and effort values.",
+      status: "reviewing",
+      effortVisible: true,
+      histories: [],
+      items: [
+        {
+          id: "unreviewed-item",
+          category: "requirement",
+          content: "`claude` プロセスは `-p` を指定した場合に分類する。",
+          reviewStatus: "unreviewed",
+          effortDays: null,
+          sections: [],
+        },
+        {
+          id: "confirmed-item",
+          category: "requirement",
+          content: "確定済みの要件",
+          reviewStatus: "confirmed",
+          effortDays: 3,
+          sections: [],
+        },
+      ],
+    },
+  },
+};

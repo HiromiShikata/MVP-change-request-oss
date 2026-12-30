@@ -114,6 +114,29 @@ describe("document detail page", () => {
     expect(document.body.textContent).not.toContain("](");
   });
 
+  it("shows a plain location in the section heading", () => {
+    const documentData = resourceData.current.get(
+      "/api/documents/document-a",
+    ) as { sections: { id: string; location: string; body: string }[] };
+    documentData.sections = [
+      {
+        id: "sec-1",
+        location:
+          "[2.308.0](https://github.com/o/r/compare/v2.307.1...v2.308.0) (2026-12-27) / / Features",
+        body: "text",
+      },
+    ];
+
+    render(<DocumentApp actor={actor} />);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "2.308.0 (2026-12-27) / Features",
+      }),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("](");
+  });
+
   it("scrolls to the section named by the location hash", async () => {
     window.history.replaceState(
       null,

@@ -117,6 +117,7 @@ function ItemCard({
     item.effortDays === null ? "" : String(item.effortDays),
   );
   const effortSaves = useRef<Promise<void>>(Promise.resolve());
+  const effortEditable = effortVisible && item.reviewStatus !== "confirmed";
   const submit = async (action: () => Promise<void>, closeEditor = false) => {
     setPending(true);
     setFailure(null);
@@ -178,10 +179,12 @@ function ItemCard({
           </button>
         </>
       ) : (
-        <p className="whitespace-pre-wrap break-words">{item.content}</p>
+        <div className="whitespace-pre-wrap break-words">
+          <MarkdownText source={item.content} />
+        </div>
       )}
       <FormStatus failure={failure} message={message} />
-      {effortVisible ? (
+      {effortEditable ? (
         <label className="grid max-w-40 gap-1 text-sm">
           工数（日）
           <input
@@ -201,10 +204,14 @@ function ItemCard({
               );
             }}
           />
+        </label>
+      ) : effortVisible ? (
+        <div className="grid max-w-40 gap-1 text-sm">
+          工数（日）
           <span className="text-sm text-muted-foreground">
             {item.effortDays === null ? "未入力" : `${item.effortDays}日`}
           </span>
-        </label>
+        </div>
       ) : null}
       <div className="grid min-w-0 gap-2">
         {item.sections.length === 0 ? (

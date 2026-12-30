@@ -30,7 +30,7 @@ npm run start:local
 - `start:local` uses the local Wrangler Queue `mvp-change-request-drafts`. Drafts are created with Cloudflare Workers AI by default (`AI` binding; the model can be changed with `WORKERS_AI_DRAFTING_MODEL`). Because the `AI` binding in `wrangler.local.jsonc` runs remotely on Cloudflare, `.dev.vars` needs a `CLOUDFLARE_API_TOKEN` that can use Workers AI. Setting both `DRAFTING_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` makes drafts use Anthropic's Claude instead. `OPERATOR_EMAIL` receives failure notifications: draft failures and unhandled errors. Notifications for the same place and error type are sent at most once per 24 hours. R2 `FILES` is emulated locally.
 - The failure-notification URL for the draft Queue is built from `APP_ORIGIN`. It is used only for Queue mail.
 - Wrangler connects the producer and consumer of `mvp-change-request-drafts` locally. After a change request is created, the Queue runs `changeRequestDraftRun`.
-- Sending mail outside local development requires `RESEND_API_KEY` and `MAIL_FROM`. If they are not set, operations that send mail fail.
+- Sending mail outside local development requires `AWS_SES_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `MAIL_FROM`. If they are not set, operations that send mail fail.
 
 ## Tests
 

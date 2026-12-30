@@ -80,6 +80,26 @@ describe("DocumentSectionCitation", () => {
     expect(screen.getByText(new RegExp(marker))).toBeTruthy();
   });
 
+  it("shows a plain location without Markdown link syntax", () => {
+    render(
+      <DocumentSectionCitation
+        section={{
+          ...section,
+          location:
+            "[2.308.0](https://github.com/o/r/compare/v2.307.1...v2.308.0) (2026-12-27) / / Features",
+        }}
+      />,
+    );
+
+    expect(document.body.textContent).toContain(
+      "2.308.0 (2026-12-27) / Features",
+    );
+    expect(document.body.textContent).not.toContain("](");
+    expect(document.body.textContent).not.toContain(
+      "https://github.com/o/r/compare",
+    );
+  });
+
   it("preserves line breaks in the body excerpt", () => {
     const body = "line one\nline two";
     const { container } = render(
