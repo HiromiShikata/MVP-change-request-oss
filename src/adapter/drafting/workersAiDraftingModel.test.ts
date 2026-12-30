@@ -101,14 +101,17 @@ describe("WorkersAiDraftingModel", () => {
         properties: {
           action: { enum: string[] };
           queries: { type: string; items: { type: string }; maxItems: number };
-          items: {
+          requirement: {
             type: string;
             items: {
               type: string;
               properties: {
-                category: { enum: string[] };
                 content: { type: string };
-                sectionIds: { type: string; items: { type: string } };
+                sectionIds: {
+                  type: string;
+                  items: { type: string };
+                  maxItems: number;
+                };
                 effortDays: { type: string[] };
               };
             };
@@ -128,24 +131,17 @@ describe("WorkersAiDraftingModel", () => {
       items: { type: "string" },
       maxItems: 8,
     });
-    expect(responseFormat.json_schema.properties.items.type).toBe("array");
-    expect(responseFormat.json_schema.properties.items.items.type).toBe(
-      "object",
-    );
-    expect(
-      responseFormat.json_schema.properties.items.items.properties.category,
-    ).toEqual({
-      enum: ["requirement", "affected_scope", "test_viewpoint", "estimate"],
+    expect(responseFormat.json_schema.properties.requirement).toMatchObject({
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          content: { type: "string" },
+          sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
+          effortDays: { type: ["number", "null"] },
+        },
+      },
     });
-    expect(
-      responseFormat.json_schema.properties.items.items.properties.content,
-    ).toEqual({ type: "string" });
-    expect(
-      responseFormat.json_schema.properties.items.items.properties.sectionIds,
-    ).toEqual({ type: "array", items: { type: "string" } });
-    expect(
-      responseFormat.json_schema.properties.items.items.properties.effortDays,
-    ).toEqual({ type: ["number", "null"] });
   });
 
   it("keeps the matching section in the model input when the request is long", async () => {
@@ -514,7 +510,13 @@ describe("WorkersAiDraftingModel", () => {
     expect(responseFormat.json_schema.properties.action.enum).toEqual([
       "submit",
     ]);
-    expect(responseFormat.json_schema.required).toContain("items");
+    expect(responseFormat.json_schema.required).toEqual([
+      "action",
+      "requirement",
+      "affected_scope",
+      "test_viewpoint",
+      "estimate",
+    ]);
   });
 
   it("allows another search after a turn with no matching sections", async () => {
@@ -745,83 +747,21 @@ describe("WorkersAiDraftingModel", () => {
     expect(second.messages.at(-1)?.content).toContain("s1");
   });
 
-  it("retries a recorded submit whose requirement entries have no Japanese characters", async () => {
-    const recordedBadReply =
-      '{"action":"submit","items":[{"category":"requirement","content":"console UI ","sectionIds":[],"effortDays":null},{"category":"requirement","content":"E2E ","sectionIds":[],"effortDays":null},{"category":"requirement","content":"non-deterministic failure","sectionIds":[],"effortDays":null},{"category":"requirement","content":"consoleOfflineStatusSubmit","sectionIds":["c1b5ecd9-7bd1-4c94-a5a0-c27da399a04c"],"effortDays":null},{"category":"requirement","content":"console UI E2E consoleOfflineStatusSubmit fails non-deterministically","sectionIds":["7a0552cb-6d55-4f42-8418-e9354296165c"],"effortDays":null},{"category":"affected_scope","content":"console UI","sectionIds":["c1b5ecd9-7bd1-4c94-a5a0-c27da399a04c"],"effortDays":null},{"category":"affected_scope","content":"E2E test","sectionIds":[],"effortDays":null},{"category":"affected_scope","content":"consoleOfflineStatusSubmit.spec.ts","sectionIds":["c1b5ecd9-7bd1-4c94-a5a0-c27da399a04c"],"effortDays":null},{"category":"test_viewpoint","content":"console UI E2E test","sectionIds":[],"effortDays":null},{"category":"test_viewpoint","content":"non-deterministic failure","sectionIds":[],"effortDays":null},{"category":"estimate","content":"investigate and fix the non-deterministic failure","sectionIds":[],"effortDays":3}]}';
-    const validReply =
-      '{"action":"submit","items":[{"category":"requirement","content":"画面の不安定な失敗を修正する","sectionIds":[],"effortDays":null},{"category":"affected_scope","content":"README.md","sectionIds":[],"effortDays":null}]}';
+  it("accepts a non-Japanese requirement without retrying", async () => {
+    const reply =
+      '{"action":"submit","requirement":[{"content":"search-keyword","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
-      recordedBadReply,
-      validReply,
+      reply,
       '{"contradicting":[],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
     );
-
-    await expect(session.nextStep([])).resolves.toEqual({
-      kind: "submit",
-      items: [
-        {
-          category: "requirement",
-          content: "画面の不安定な失敗を修正する",
-          sectionIds: [],
-          quotes: {},
-          effortDays: null,
-        },
-        {
-          category: "affected_scope",
-          content: "README.md",
-          sectionIds: [],
-          quotes: {},
-          effortDays: null,
-        },
-      ],
-    });
-    expect(calls).toHaveLength(3);
-    expect(calls[1]?.input).toEqual(calls[0]?.input);
-  });
-
-  it("retries when one requirement entry has no Japanese characters", async () => {
-    const firstReply =
-      '{"action":"submit","items":[{"category":"requirement","content":"要件は日本語","sectionIds":[],"effortDays":null},{"category":"requirement","content":"search-keyword","sectionIds":[],"effortDays":null}]}';
-    const secondReply =
-      '{"action":"submit","items":[{"category":"requirement","content":"要件は日本語","sectionIds":[],"effortDays":null}]}';
-    const { ai, calls } = scriptedAi([
-      firstReply,
-      secondReply,
-      '{"contradicting":[],"supported":[]}',
-    ]);
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
-      request,
-    );
-
     await expect(session.nextStep([])).resolves.toMatchObject({
       kind: "submit",
-      items: [
-        {
-          category: "requirement",
-          content: "要件は日本語",
-        },
-      ],
+      items: [{ category: "requirement", content: "search-keyword" }],
     });
-    expect(calls).toHaveLength(3);
-    expect(calls[1]?.input).toEqual(calls[0]?.input);
-  });
-
-  it("rejects a second submit whose requirement entry has no Japanese characters", async () => {
-    const nonJapaneseReply =
-      '{"action":"submit","items":[{"category":"requirement","content":"search-keyword","sectionIds":[],"effortDays":null}]}';
-    const { ai, calls } = scriptedAi([nonJapaneseReply, nonJapaneseReply]);
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
-      request,
-    );
-
-    await expect(session.nextStep([])).rejects.toThrow(
-      "Workers AI submitted non-Japanese requirements",
-    );
     expect(calls).toHaveLength(2);
-    expect(calls[1]?.input).toEqual(calls[0]?.input);
   });
 
   it("accepts Japanese requirements when another category has no Japanese characters", async () => {
@@ -1479,7 +1419,7 @@ describe("WorkersAiDraftingModel", () => {
     }
   });
 
-  it("uses the main default model for drafting and checking", async () => {
+  it("uses gpt-oss for drafting and checking", async () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
@@ -1490,16 +1430,20 @@ describe("WorkersAiDraftingModel", () => {
     await session.nextStep([]);
     expect(calls).toHaveLength(2);
     for (const call of calls) {
-      expect(call.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+      expect(call.model).toBe("@cf/openai/gpt-oss-120b");
       expect(Object.keys(call.input as object).sort()).toEqual([
         "max_tokens",
         "messages",
+        "reasoning_effort",
         "response_format",
       ]);
       expect(call.input).toMatchObject({
         response_format: {
           type: "json_schema",
-          json_schema: { type: "object" },
+          json_schema: {
+            name: "drafting_response",
+            schema: { type: "object" },
+          },
         },
       });
     }

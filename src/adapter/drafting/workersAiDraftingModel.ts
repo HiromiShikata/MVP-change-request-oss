@@ -19,15 +19,13 @@ export type WorkersAiBinding = {
   run(model: string, input: unknown): Promise<unknown>;
 };
 
-export const WORKERS_AI_DRAFTING_MODEL =
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const WORKERS_AI_DRAFTING_MODEL = "@cf/openai/gpt-oss-120b";
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_MODEL_CALLS_PER_DRAFT = 7;
 const MAX_INITIAL_REQUEST_CHARACTERS = 6000;
 const MAX_CHECK_PROMPT_CHARACTERS = 18000;
 const MAX_CONTEXT_CHARACTERS = 16000;
-const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
 const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
 
@@ -35,7 +33,8 @@ const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
   "Reply with exactly one JSON object and nothing else.",
   'To search the document sections, reply {"action":"search","queries":["keyword", ...]} with at most 8 short keywords.',
-  'To submit the draft, reply {"action":"submit","items":[{"category":"requirement|affected_scope|test_viewpoint|estimate","content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}]}.',
+  'To submit the draft, reply {"action":"submit","requirement":[entry, ...],"affected_scope":[entry, ...],"test_viewpoint":[entry, ...],"estimate":[entry, ...]} where an entry is {"content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}.',
+  "Submit at least one item for each of the four categories.",
   "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
   "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
   "Cite a section id only when the text of that section describes the subject of the entry. Use an empty sectionIds array when no section does.",
@@ -80,9 +79,26 @@ function modelInput(
 }
 
 function draftingSchema(forceSubmit: boolean) {
+  const entry = {
+    type: "object",
+    required: ["content", "sectionIds", "effortDays"],
+    properties: {
+      content: { type: "string" },
+      sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
+      effortDays: { type: ["number", "null"] },
+    },
+  };
   return {
     type: "object",
-    required: forceSubmit ? ["action", "items"] : ["action"],
+    required: forceSubmit
+      ? [
+          "action",
+          "requirement",
+          "affected_scope",
+          "test_viewpoint",
+          "estimate",
+        ]
+      : ["action"],
     properties: {
       action: {
         type: "string",
@@ -93,26 +109,10 @@ function draftingSchema(forceSubmit: boolean) {
         items: { type: "string" },
         maxItems: 8,
       },
-      items: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["category", "content", "sectionIds", "effortDays"],
-          properties: {
-            category: {
-              enum: [
-                "requirement",
-                "affected_scope",
-                "test_viewpoint",
-                "estimate",
-              ],
-            },
-            content: { type: "string" },
-            sectionIds: { type: "array", items: { type: "string" } },
-            effortDays: { type: ["number", "null"] },
-          },
-        },
-      },
+      requirement: { type: "array", items: entry },
+      affected_scope: { type: "array", items: entry },
+      test_viewpoint: { type: "array", items: entry },
+      estimate: { type: "array", items: entry },
     },
   };
 }
@@ -199,7 +199,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
           0,
         );
         const availableCharacters = Math.max(
-          MIN_SECTION_CONTEXT_CHARACTERS,
+          0,
           MAX_CONTEXT_CHARACTERS - baseCharacters - "検索結果: ".length,
         );
         const selectedSections: {
@@ -346,31 +346,38 @@ export class WorkersAiDraftingModel implements DraftingModel {
           return { text, reply };
         };
         const itemsForSubmit = (reply: Record<string, unknown>) => {
-          if (!Array.isArray(reply.items)) throw new Error("invalid submit");
-          return reply.items.map((entry) =>
-            proposal({ ...record(entry), quotes: {} }),
-          );
-        };
-        const hasNonJapaneseRequirement = (
-          items: ReturnType<typeof itemsForSubmit>,
-        ) =>
-          items.some(
-            (item) =>
-              item.category === "requirement" &&
-              !/[\u3040-\u30ff\u4e00-\u9fff]/u.test(item.content),
-          );
-        let { text, reply } = await runReply(input);
-        let items = reply.action === "submit" ? itemsForSubmit(reply) : [];
-        if (reply.action === "submit" && hasNonJapaneseRequirement(items)) {
-          const retry = await runReply(input);
-          reply = retry.reply;
-          text = retry.text;
-          if (reply.action === "submit") {
-            items = itemsForSubmit(reply);
-            if (hasNonJapaneseRequirement(items))
-              throw new Error("Workers AI submitted non-Japanese requirements");
+          if (Array.isArray(reply.items)) {
+            return reply.items.map((entry) =>
+              proposal({ ...record(entry), quotes: {} }),
+            );
           }
-        }
+          const categoryEntries = [
+            ["requirement", reply.requirement],
+            ["affected_scope", reply.affected_scope],
+            ["test_viewpoint", reply.test_viewpoint],
+            ["estimate", reply.estimate],
+          ] as const;
+          if (categoryEntries.every(([, entries]) => entries === undefined))
+            throw new Error("invalid submit");
+          return categoryEntries.flatMap(([category, entries]) => {
+            if (entries === undefined) return [];
+            if (!Array.isArray(entries)) throw new Error("invalid submit");
+            return entries.map((entry) => {
+              const entryRecord = record(entry);
+              const sectionIds = entryRecord.sectionIds;
+              return proposal({
+                ...entryRecord,
+                sectionIds: Array.isArray(sectionIds)
+                  ? sectionIds.slice(0, 2)
+                  : sectionIds,
+                category,
+                quotes: {},
+              });
+            });
+          });
+        };
+        const { text, reply } = await runReply(input);
+        let items = reply.action === "submit" ? itemsForSubmit(reply) : [];
         assistantHistory.push(truncate(text, MAX_ASSISTANT_HISTORY_CHARACTERS));
         if (reply.action === "search") {
           if (forceSubmit) throw new Error("invalid drafting action");

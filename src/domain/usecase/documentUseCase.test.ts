@@ -90,6 +90,11 @@ describe("documentCreate section splitting", () => {
       expected: ["first paragraph\n\nsecond paragraph"],
     },
     {
+      name: "tilde fenced heading text",
+      text: "# Heading\n~~~~\n~~~\n# not a heading\n~~~~\n本文",
+      expected: ["~~~~\n~~~\n# not a heading\n~~~~\n本文"],
+    },
+    {
       name: "fenced heading text",
       text: "# Heading\n```\n# not a heading\ncode\n```\n本文",
       expected: ["```\n# not a heading\ncode\n```\n本文"],
