@@ -53,10 +53,31 @@ describe("customer create screen permission", () => {
 
   it("shows the create form to an actor with the role", () => {
     const { container } = render(
-      <App actor={{ ...noRoleActor, permissions: ["customer_management"] }} />,
+      <App
+        actor={{
+          ...noRoleActor,
+          isOwner: true,
+          permissions: ["customer_management"],
+        }}
+      />,
     );
 
     expect(screen.queryByText("権限がありません")).toBeNull();
     expect(container.querySelector("form")).not.toBeNull();
+  });
+
+  it("shows only the permission message to a non-owner with the role", () => {
+    const { container } = render(
+      <App
+        actor={{
+          ...noRoleActor,
+          isOwner: false,
+          permissions: ["customer_management"],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("権限がありません").tagName).toBe("P");
+    expect(container.querySelector("form")).toBeNull();
   });
 });
