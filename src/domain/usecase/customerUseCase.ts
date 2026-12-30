@@ -10,6 +10,11 @@ import type { Dependencies } from "./dependencies";
 const repository = (dependencies: Dependencies) => dependencies.customerSystems;
 const allowedScopes = (actor: Actor, scopes: CustomerPermissionScope[]) =>
   actor.isOwner ? scopes : scopes;
+function requireFilledName(name: string): string {
+  if (name.trim() === "")
+    throw new DomainError("invalid", "入力内容を確認してください");
+  return name;
+}
 export async function customerList(dependencies: Dependencies, actor: Actor) {
   const tenant =
     actor.isOwner ||
@@ -33,12 +38,11 @@ export async function customerCreate(
   input: { name: string; status?: "active" | "inactive" },
 ) {
   const tenant = actorRequirePermission(actor, "customer_management");
-  if (!actor.isOwner)
-    throw new DomainError("forbidden", "この操作の権限がありません");
+  const name = requireFilledName(input.name);
   try {
     return await repository(dependencies).createCustomer(
       tenant.tenantId,
-      input.name,
+      name,
       input.status ?? "active",
     );
   } catch (error) {
@@ -82,7 +86,7 @@ export async function customerUpdate(
     const result = await repository(dependencies).updateCustomer(
       tenant.tenantId,
       id,
-      input.name,
+      requireFilledName(input.name),
       input.status,
     );
     if (!result) throw new DomainError("not_found", "顧客が見つかりません");
@@ -113,7 +117,7 @@ export async function systemCreate(
   return repository(dependencies).createSystem(
     tenant.tenantId,
     customerId,
-    input.name,
+    requireFilledName(input.name),
     input.product,
     input.version,
   );
@@ -136,7 +140,7 @@ export async function systemUpdate(
   const result = await repository(dependencies).updateSystem(
     tenant.tenantId,
     systemId,
-    input.name,
+    requireFilledName(input.name),
     input.product,
     input.version,
   );

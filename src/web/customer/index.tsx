@@ -267,5 +267,10 @@ export function App({ actor }: { actor: Actor }) {
       )}
     </>
   );
-  return actor.isSuperAdmin ? <p className="p-8">権限がありません</p> : content;
+  return actor.isSuperAdmin ||
+    (isNew && !actorCanAccess(actor, "customer_management")) ? (
+    <p className="p-8">権限がありません</p>
+  ) : (
+    content
+  );
 }
