@@ -208,6 +208,9 @@ describe("navigation and public routes", () => {
     expect(
       await screen.findByRole("heading", { name: "ログイン" }),
     ).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(window.location.pathname).toBe("/login");
+    });
 
     window.history.replaceState(null, "", "/privacy");
     cleanup();
