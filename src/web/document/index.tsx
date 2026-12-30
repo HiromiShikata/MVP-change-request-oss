@@ -230,7 +230,11 @@ export function App({ actor }: { actor: Actor }) {
     const element = window.document.getElementById(hash.slice(1));
     element?.scrollIntoView?.({ block: "start" });
   }, [hash, hasMatchingSection]);
-  if (actor.isSuperAdmin) return <p className="p-8">権限がありません</p>;
+  if (
+    actor.isSuperAdmin ||
+    (isNew && !actorCanAccess(actor, "document_management"))
+  )
+    return <p className="p-8">権限がありません</p>;
   return (
     <>
       <PageHeading title={isNew ? "資料の追加" : id ? "資料の詳細" : "資料"}>

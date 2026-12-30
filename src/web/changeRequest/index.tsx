@@ -163,7 +163,11 @@ export function App({ actor }: { actor: Actor }) {
     );
     await reload();
   };
-  if (actor.isSuperAdmin) return <p className="p-8">権限がありません</p>;
+  if (
+    actor.isSuperAdmin ||
+    (isNew && !actorCanAccess(actor, "change_request_intake"))
+  )
+    return <p className="p-8">権限がありません</p>;
   return (
     <>
       <PageHeading

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormStatus } from "../../../shared/adapter/presentation/FormStatus";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
@@ -111,6 +112,11 @@ function ItemCard({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<FormFailure | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // The typed text is the source of truth for the field while the user types.
+  // Server state arrives later after every save, so it must not overwrite the field.
+  const [effortInput, setEffortInput] = useState(
+    item.effortDays === null ? "" : String(item.effortDays),
+  );
   const submit = async (action: () => Promise<void>, closeEditor = false) => {
     setPending(true);
     setFailure(null);
@@ -144,14 +150,14 @@ function ItemCard({
               編集
             </button>
           ) : null}
-          <button
+          <Button
             type="button"
-            className="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground"
+            size="sm"
             disabled={pending || item.reviewStatus === "confirmed"}
             onClick={() => void submit(() => onItemConfirm(item.id))}
           >
             確定
-          </button>
+          </Button>
         </div>
       </div>
       {editing ? (
@@ -183,16 +189,17 @@ function ItemCard({
             type="number"
             min="0"
             step="0.5"
-            value={item.effortDays ?? ""}
+            value={effortInput}
             placeholder="未入力"
-            onChange={(event) =>
+            onChange={(event) => {
+              setEffortInput(event.target.value);
               void submit(() =>
                 onItemEffort(
                   item.id,
                   event.target.value === "" ? null : Number(event.target.value),
                 ),
-              )
-            }
+              );
+            }}
           />
           <span className="text-sm text-muted-foreground">
             {item.effortDays === null ? "未入力" : `${item.effortDays}日`}
@@ -287,15 +294,15 @@ export function ChangeRequestView({
           </button>
         </div>
       ) : null}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground"
-          disabled={!confirmed}
-          onClick={onOutput}
-        >
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" disabled={!confirmed} onClick={onOutput}>
           出力
-        </button>
+        </Button>
+        {confirmed ? null : (
+          <p className="text-sm text-muted-foreground">
+            全項目を確定すると出力できます
+          </p>
+        )}
       </div>
       {categories.map(([category, label]) => (
         <section key={category} className="grid gap-3">
