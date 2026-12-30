@@ -116,6 +116,14 @@ export async function systemUpdate(
   input: { name: string; product: string | null; version: string | null },
 ) {
   const tenant = actorRequirePermission(actor, "customer_management");
+  if (
+    !(await changeRequestRepository(dependencies).customerAllowed(
+      tenant.tenantId,
+      actor.id,
+      id,
+    ))
+  )
+    throw new DomainError("not_found", "システムが見つかりません");
   const result = await changeRequestRepository(dependencies).systemUpdate(
     tenant.tenantId,
     id,
@@ -326,25 +334,18 @@ export async function changeRequestCreate(
     throw new DomainError("invalid", "入力内容を確認してください");
   if (!input.customerSystemId && !actor.isOwner)
     throw new DomainError("forbidden", "顧客を指定してください");
-  if (
-    input.customerSystemId &&
-    !(await repository(dependencies).changeRequestVisible(
-      tenant.tenantId,
-      actor.id,
-      "",
-    )) &&
-    !actor.isOwner
-  ) {
+  if (input.customerSystemId) {
     const system = (
       await repository(dependencies).systems(tenant.tenantId)
     ).find((candidate) => candidate.id === input.customerSystemId);
     if (
       !system ||
-      !(await repository(dependencies).customerAllowed(
-        tenant.tenantId,
-        actor.id,
-        system.customerId,
-      ))
+      (!actor.isOwner &&
+        !(await repository(dependencies).customerAllowed(
+          tenant.tenantId,
+          actor.id,
+          system.customerId,
+        )))
     )
       throw new DomainError("forbidden", "顧客の範囲外です");
   }

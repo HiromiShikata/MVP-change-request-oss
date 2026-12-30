@@ -48,10 +48,13 @@ export class D1CustomerSystemRepository implements CustomerSystemRepository {
     scopes: CustomerPermissionScope[],
   ) {
     const customerIdSql = `(SELECT c.id FROM customers c WHERE c.tenant_id=? AND c.id=? UNION SELECT s.customer_id FROM customer_systems s WHERE s.tenant_id=? AND s.id=?)`;
-    const sql = `SELECT 1 FROM users u WHERE u.id=? AND u.tenant_id=? AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=u.id AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc WHERE rc.customer_id IN ${customerIdSql} AND rc.role_id IN (SELECT r.id FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}))) OR EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))`;
+    const sql = `SELECT 1 FROM users u WHERE u.id=? AND u.tenant_id=? AND (?='' OR EXISTS (SELECT 1 FROM customers c WHERE c.id=? AND c.tenant_id=u.tenant_id) OR EXISTS (SELECT 1 FROM customer_systems s WHERE s.id=? AND s.tenant_id=u.tenant_id)) AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=u.id AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc WHERE rc.customer_id IN ${customerIdSql} AND rc.role_id IN (SELECT r.id FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}))) OR EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))`;
     const values: unknown[] = [
       actorId,
       tenantId,
+      referenceId,
+      referenceId,
+      referenceId,
       tenantId,
       referenceId,
       tenantId,
@@ -177,15 +180,16 @@ export class D1CustomerSystemRepository implements CustomerSystemRepository {
     version: string | null,
   ) {
     const id = crypto.randomUUID();
-    await this.database
+    const result = await this.database
       .prepare(
-        "INSERT INTO customer_systems(id,customer_id,tenant_id,name,product,version) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO customer_systems(id,customer_id,tenant_id,name,product,version) SELECT ?,c.id,?,?,?,? FROM customers c WHERE c.id=? AND c.tenant_id=?",
       )
-      .bind(id, customerId, tenantId, name, product, version)
+      .bind(id, tenantId, name, product, version, customerId, tenantId)
       .run();
+    if (!result.meta.changes) throw new Error("customer is outside the tenant");
     return (await this.database
       .prepare(
-        "SELECT s.id,s.customer_id customerId,c.name customerName,s.name,s.product,s.version FROM customer_systems s JOIN customers c ON c.id=s.customer_id WHERE s.id=? AND s.tenant_id=?",
+        "SELECT s.id,s.customer_id customerId,c.name customerName,s.name,s.product,s.version FROM customer_systems s JOIN customers c ON c.id=s.customer_id AND c.tenant_id=s.tenant_id WHERE s.id=? AND s.tenant_id=?",
       )
       .bind(id, tenantId)
       .first<CustomerSystemSummary>()) as CustomerSystemSummary;

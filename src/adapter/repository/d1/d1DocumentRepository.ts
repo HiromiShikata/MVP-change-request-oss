@@ -19,7 +19,7 @@ type DocumentRow = {
 export class D1DocumentRepository implements DocumentRepository {
   constructor(private readonly database: D1Database) {}
   private visibility(tenantId: string, actorId: string) {
-    return `(NOT EXISTS (SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id) AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND r.fixed=1) OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))) OR EXISTS (SELECT 1 FROM document_customer_systems x JOIN customer_systems s ON s.id=x.customer_system_id WHERE x.document_id=d.id AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc JOIN user_roles ur ON ur.role_id=rc.role_id JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND rc.customer_id=s.customer_id) OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id))))`;
+    return `((NOT EXISTS (SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id) AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND r.fixed=1) OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))) OR EXISTS (SELECT 1 FROM document_customer_systems x JOIN customer_systems s ON s.id=x.customer_system_id WHERE x.document_id=d.id AND d.tenant_id=s.tenant_id AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc JOIN user_roles ur ON ur.role_id=rc.role_id JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND rc.customer_id=s.customer_id) OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))))`;
   }
   private async visibleRows(tenantId: string, actorId: string) {
     const sql = `SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at,(SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d WHERE d.tenant_id=? AND ${this.visibility(tenantId, actorId)} ORDER BY d.created_at DESC`;
@@ -95,6 +95,19 @@ export class D1DocumentRepository implements DocumentRepository {
     return row ? this.detail(row) : null;
   }
   async create(value: DocumentCreate) {
+    const systemCount =
+      value.customerSystemIds.length === 0
+        ? 0
+        : (
+            await this.database
+              .prepare(
+                `SELECT count(*) count FROM customer_systems WHERE tenant_id=? AND id IN (${value.customerSystemIds.map(() => "?").join(",")})`,
+              )
+              .bind(value.tenantId, ...value.customerSystemIds)
+              .first<{ count: number }>()
+          )?.count;
+    if (systemCount !== value.customerSystemIds.length)
+      throw new Error("customer system is outside the tenant");
     await this.database
       .prepare(
         "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -156,16 +169,31 @@ export class D1DocumentRepository implements DocumentRepository {
   ) {
     const current = await this.get(tenantId, actorId, id);
     if (!current) return null;
+    const systemCount =
+      systemIds.length === 0
+        ? 0
+        : (
+            await this.database
+              .prepare(
+                `SELECT count(*) count FROM customer_systems WHERE tenant_id=? AND id IN (${systemIds.map(() => "?").join(",")})`,
+              )
+              .bind(tenantId, ...systemIds)
+              .first<{ count: number }>()
+          )?.count;
+    if (systemCount !== systemIds.length)
+      throw new Error("customer system is outside the tenant");
     await this.database
-      .prepare("DELETE FROM document_customer_systems WHERE document_id=?")
-      .bind(id)
+      .prepare(
+        "DELETE FROM document_customer_systems WHERE document_id=? AND document_id IN (SELECT id FROM documents WHERE id=? AND tenant_id=?)",
+      )
+      .bind(id, id, tenantId)
       .run();
     for (const systemId of systemIds)
       await this.database
         .prepare(
-          "INSERT INTO document_customer_systems(id,document_id,customer_system_id) VALUES(?,?,?)",
+          "INSERT INTO document_customer_systems(id,document_id,customer_system_id) SELECT ?,d.id,? FROM documents d JOIN customer_systems s ON s.tenant_id=d.tenant_id WHERE d.id=? AND d.tenant_id=? AND s.id=?",
         )
-        .bind(crypto.randomUUID(), id, systemId)
+        .bind(crypto.randomUUID(), systemId, id, tenantId, systemId)
         .run();
     return this.get(tenantId, actorId, id);
   }

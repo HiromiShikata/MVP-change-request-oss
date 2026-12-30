@@ -141,9 +141,9 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   async customerAllowed(tenantId: string, actorId: string, customerId: string) {
     const row = await this.database
       .prepare(
-        "SELECT u.is_super_admin isSuperAdmin, EXISTS(SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=u.id AND r.tenant_id=u.tenant_id AND r.fixed=1) owner, EXISTS(SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=u.id AND rp.permission_code='customer_management' AND NOT EXISTS(SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)) unlimited, EXISTS(SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_customers rc ON rc.role_id=r.id WHERE ur.user_id=u.id AND rc.customer_id=?) allowed FROM users u WHERE u.id=? AND u.tenant_id=?",
+        "SELECT u.is_super_admin isSuperAdmin, EXISTS(SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=u.id AND r.tenant_id=u.tenant_id AND r.fixed=1) owner, EXISTS(SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=u.id AND rp.permission_code='customer_management' AND NOT EXISTS(SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)) unlimited, EXISTS(SELECT 1 FROM customers c WHERE c.id=? AND c.tenant_id=u.tenant_id) AND EXISTS(SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_customers rc ON rc.role_id=r.id WHERE ur.user_id=u.id AND rc.customer_id=?) allowed FROM users u WHERE u.id=? AND u.tenant_id=?",
       )
-      .bind(customerId, actorId, tenantId)
+      .bind(customerId, customerId, actorId, tenantId)
       .first<PermissionRow>();
     return (
       !!row && (row.isSuperAdmin || row.owner || row.unlimited || row.allowed)
@@ -152,7 +152,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   async documentList(tenantId: string, actorId: string) {
     const rows = await this.database
       .prepare(
-        "SELECT d.*, (SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d WHERE d.tenant_id=? AND (NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id) OR EXISTS(SELECT 1 FROM document_customer_systems x JOIN customer_systems s ON s.id=x.customer_system_id WHERE x.document_id=d.id AND (EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.is_super_admin=0) AND (EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND r.fixed=1) OR EXISTS(SELECT 1 FROM role_customers rc JOIN user_roles ur ON ur.role_id=rc.role_id WHERE ur.user_id=? AND rc.customer_id=s.customer_id))))) ORDER BY d.created_at DESC",
+        "SELECT d.*, (SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d WHERE d.tenant_id=? AND (NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id) OR EXISTS(SELECT 1 FROM document_customer_systems x JOIN customer_systems s ON s.id=x.customer_system_id WHERE x.document_id=d.id AND s.tenant_id=d.tenant_id AND (EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.is_super_admin=0) AND (EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND r.fixed=1) OR EXISTS(SELECT 1 FROM role_customers rc JOIN user_roles ur ON ur.role_id=rc.role_id WHERE ur.user_id=? AND rc.customer_id=s.customer_id))))) ORDER BY d.created_at DESC",
       )
       .bind(tenantId, actorId, actorId, actorId)
       .all<DocumentRow>();
@@ -201,6 +201,19 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     );
   }
   async documentCreate(value: DocumentCreate) {
+    const systemCount =
+      value.customerSystemIds.length === 0
+        ? 0
+        : (
+            await this.database
+              .prepare(
+                `SELECT count(*) count FROM customer_systems WHERE tenant_id=? AND id IN (${value.customerSystemIds.map(() => "?").join(",")})`,
+              )
+              .bind(value.tenantId, ...value.customerSystemIds)
+              .first<{ count: number }>()
+          )?.count;
+    if (systemCount !== value.customerSystemIds.length)
+      throw new Error("customer system is outside the tenant");
     await this.database
       .prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)")
       .bind(
@@ -239,6 +252,19 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     id: string,
     systemIds: string[],
   ) {
+    const systemCount =
+      systemIds.length === 0
+        ? 0
+        : (
+            await this.database
+              .prepare(
+                `SELECT count(*) count FROM customer_systems WHERE tenant_id=? AND id IN (${systemIds.map(() => "?").join(",")})`,
+              )
+              .bind(tenantId, ...systemIds)
+              .first<{ count: number }>()
+          )?.count;
+    if (systemCount !== systemIds.length)
+      throw new Error("customer system is outside the tenant");
     await this.database
       .prepare(
         "DELETE FROM document_customer_systems WHERE document_id=? AND document_id IN (SELECT id FROM documents WHERE tenant_id=?)",
@@ -247,8 +273,10 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       .run();
     for (const s of systemIds)
       await this.database
-        .prepare("INSERT INTO document_customer_systems VALUES(?,?,?)")
-        .bind(crypto.randomUUID(), id, s)
+        .prepare(
+          "INSERT INTO document_customer_systems(id,document_id,customer_system_id) SELECT ?,d.id,s.id FROM documents d JOIN customer_systems s ON s.tenant_id=d.tenant_id WHERE d.id=? AND d.tenant_id=? AND s.id=?",
+        )
+        .bind(crypto.randomUUID(), id, tenantId, s)
         .run();
     return this.documentGet(tenantId, "", id);
   }
@@ -294,7 +322,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     return (
       await this.database
         .prepare(
-          "SELECT cr.id,cr.title,cr.customer_system_id customerSystemId,cr.received_on receivedOn,cr.status,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=cr.assigned_user_id AND u.tenant_id=cr.tenant_id WHERE cr.tenant_id=? ORDER BY cr.created_at DESC",
+          "SELECT cr.id,cr.title,cr.customer_system_id customerSystemId,cr.received_on receivedOn,cr.status,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id AND s.tenant_id=cr.tenant_id LEFT JOIN customers c ON c.id=s.customer_id AND c.tenant_id=cr.tenant_id LEFT JOIN users u ON u.id=cr.assigned_user_id AND u.tenant_id=cr.tenant_id WHERE cr.tenant_id=? ORDER BY cr.created_at DESC",
         )
         .bind(tenantId)
         .all<any>()
@@ -320,7 +348,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   async changeRequestGet(tenantId: string, _actorId: string, id: string) {
     const r = await this.database
       .prepare(
-        "SELECT cr.id,cr.title,cr.body,cr.received_on receivedOn,cr.status,cr.customer_system_id customerSystemId,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=cr.assigned_user_id AND u.tenant_id=cr.tenant_id WHERE cr.tenant_id=? AND cr.id=?",
+        "SELECT cr.id,cr.title,cr.body,cr.received_on receivedOn,cr.status,cr.customer_system_id customerSystemId,c.name customerName,s.name systemName,cr.assigned_user_id assignedUserId,u.name assignedUserName FROM change_requests cr LEFT JOIN customer_systems s ON s.id=cr.customer_system_id AND s.tenant_id=cr.tenant_id LEFT JOIN customers c ON c.id=s.customer_id AND c.tenant_id=cr.tenant_id LEFT JOIN users u ON u.id=cr.assigned_user_id AND u.tenant_id=cr.tenant_id WHERE cr.tenant_id=? AND cr.id=?",
       )
       .bind(tenantId, id)
       .first<any>();
