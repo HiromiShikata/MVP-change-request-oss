@@ -47,10 +47,9 @@ export function TenantSettingsForm({
         required={false}
       />
       <p className="text-sm text-muted-foreground">
-        標準の設定（Workers AI）: 入力は使わず、Llama 3.3
-        70B（初期設定）を使います
+        標準の設定（Workers AI）: この欄は使わず、標準のモデルを使います
         <br />
-        Anthropic の設定で空欄: Claude Sonnet 5.6（claude-sonnet-5-6）
+        Anthropic の設定で空欄: 標準のモデルを使います
       </p>
       <FormField
         label="月間の利用上限（回）"
