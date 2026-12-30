@@ -535,7 +535,15 @@ describe("sessionCompleteTwoFactor", () => {
         row.operation === "session.complete_two_factor" &&
         row.outcome === "failed",
     ).length;
+    const auditRowsBefore = harness.auditLogs.rows.length;
     yieldAfterCredentialReads(harness, 2);
+    const appendAuditLog = harness.auditLogs.append.bind(harness.auditLogs);
+    harness.auditLogs.append = async (log) => {
+      if (log.outcome === "succeeded") {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await appendAuditLog(log);
+    };
 
     const results = await Promise.allSettled([
       sessionCompleteTwoFactor(harness.dependencies, challenge, {
@@ -564,13 +572,16 @@ describe("sessionCompleteTwoFactor", () => {
           row.outcome === "failed",
       ),
     ).toHaveLength(failedAuditRowsBefore + 1);
-    expect(harness.auditLogs.rows.at(-1)).toEqual(
-      expect.objectContaining({
-        actorUserId: owner.id,
-        operation: "session.complete_two_factor",
-        outcome: "failed",
-      }),
-    );
+    const attemptAuditOutcomes = harness.auditLogs.rows
+      .slice(auditRowsBefore)
+      .filter(
+        (row) =>
+          row.actorUserId === owner.id &&
+          row.operation === "session.complete_two_factor",
+      )
+      .map((row) => row.outcome)
+      .sort();
+    expect(attemptAuditOutcomes).toEqual(["failed", "succeeded"]);
   });
 
   it("locks a credential after five of ten concurrent wrong second-step codes", async () => {

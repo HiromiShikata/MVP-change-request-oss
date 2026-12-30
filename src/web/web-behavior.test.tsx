@@ -1,6 +1,18 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const scheduledCallbackDelay = vi.hoisted(() => {
+  const state = { delayMs: 0 };
+  const originalSetImmediate = globalThis.setImmediate;
+  globalThis.setImmediate = ((callback: () => void) => {
+    if (state.delayMs === 0) {
+      return originalSetImmediate(callback);
+    }
+    return setTimeout(() => originalSetImmediate(callback), state.delayMs);
+  }) as unknown as typeof setImmediate;
+  return state;
+});
+
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost/",
 });
@@ -204,20 +216,28 @@ describe("navigation and public routes", () => {
 
   it("shows login at root for unauthenticated visitors and keeps privacy public", async () => {
     vi.mocked(apiRequest).mockRejectedValue(new ApiError(401, "unauthorized"));
-    render(<App />);
-    expect(
-      await screen.findByRole("heading", { name: "ログイン" }),
-    ).toBeTruthy();
+    scheduledCallbackDelay.delayMs = 50;
+    try {
+      render(<App />);
+      expect(
+        await screen.findByRole("heading", { name: "ログイン" }),
+      ).toBeTruthy();
+      await vi.waitFor(() => {
+        expect(window.location.pathname).toBe("/login");
+      });
 
-    window.history.replaceState(null, "", "/privacy");
-    cleanup();
-    render(<App />);
-    expect(
-      await screen.findByRole(
-        "heading",
-        { name: "個人情報の取り扱い" },
-        { timeout: 10000 },
-      ),
-    ).toBeTruthy();
+      window.history.replaceState(null, "", "/privacy");
+      cleanup();
+      render(<App />);
+      expect(
+        await screen.findByRole(
+          "heading",
+          { name: "個人情報の取り扱い" },
+          { timeout: 10000 },
+        ),
+      ).toBeTruthy();
+    } finally {
+      scheduledCallbackDelay.delayMs = 0;
+    }
   });
 });
