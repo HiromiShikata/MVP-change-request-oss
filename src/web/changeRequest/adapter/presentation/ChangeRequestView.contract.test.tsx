@@ -117,6 +117,52 @@ describe("ChangeRequestView item action contract", () => {
     expect(screen.getByRole("status").textContent).toContain("保存しました");
   });
 
+  it("renders read-only item content as safe inline Markdown", () => {
+    const content = "`claude` プロセスは `-p` を使う";
+    const dangerousContent =
+      '<script>alert(1)</script> and <img src=x onerror="alert(1)">';
+
+    const { container } = render(
+      <ChangeRequestView
+        request={{
+          ...request,
+          items: [
+            { ...request.items[0], content },
+            { ...request.items[0], id: "item-b", content: dangerousContent },
+          ],
+        }}
+        onItemEdit={vi.fn(async () => undefined)}
+        onItemConfirm={vi.fn(async () => undefined)}
+        onItemEffort={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(container.querySelectorAll("code")).toHaveLength(2);
+    expect(container.querySelector("code")?.textContent).toBe("claude");
+    expect(container.textContent).not.toContain("`claude`");
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.innerHTML).toContain("&lt;script&gt;");
+  });
+
+  it("keeps raw item content in the editor", () => {
+    const content = "`claude` プロセスは `-p` を使う";
+
+    render(
+      <ChangeRequestView
+        request={{ ...request, items: [{ ...request.items[0], content }] }}
+        onItemEdit={vi.fn(async () => undefined)}
+        onItemConfirm={vi.fn(async () => undefined)}
+        onItemEffort={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+      content,
+    );
+  });
+
   it("delegates confirmation and effort changes without making API calls", async () => {
     const onItemConfirm = vi.fn(async () => undefined);
     const onItemEffort = vi.fn(async () => undefined);
