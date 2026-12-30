@@ -24,7 +24,7 @@ const MAX_SECTION_BODY_CHARACTERS = 2000;
 const CITATION_CHECK_SYSTEM_PROMPT = [
   "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
   "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-  "supported lists the pair numbers whose cited section itself states what the entry states. A section about a different feature, a record of a past change that does not state the entry, or a shared word is not support.",
+  "supported lists the pair numbers whose cited section itself says what the entry says. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
 ].join("\n");
 
 const systemPrompt = [
@@ -61,6 +61,7 @@ function modelInput(
   model: string,
   messages: { role: "system" | "user" | "assistant"; content: string }[],
   schema: Record<string, unknown>,
+  reasoningEffort: "low" | "medium" = "low",
 ) {
   const isGptOss = model === GPT_OSS_MODEL;
   const responseFormat = isGptOss
@@ -73,7 +74,7 @@ function modelInput(
     ? {
         messages,
         max_tokens: MAX_OUTPUT_TOKENS,
-        reasoning_effort: "low" as const,
+        reasoning_effort: reasoningEffort,
         response_format: responseFormat,
       }
     : {
@@ -483,6 +484,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               this.model,
               checkMessages(buildPayload(true, firstPairs)),
               checkSchema,
+              "medium",
             ),
           });
           if (
@@ -531,6 +533,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
                     supported: { type: "array", items: { type: "integer" } },
                   },
                 },
+                "medium",
               ),
             });
             if (
