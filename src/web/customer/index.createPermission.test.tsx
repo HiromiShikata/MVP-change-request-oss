@@ -66,7 +66,7 @@ describe("customer create screen permission", () => {
     expect(container.querySelector("form")).not.toBeNull();
   });
 
-  it("shows only the permission message to a non-owner with the role", () => {
+  it("shows the create form to a non-owner with customer management permission", () => {
     const { container } = render(
       <App
         actor={{
@@ -77,11 +77,11 @@ describe("customer create screen permission", () => {
       />,
     );
 
-    expect(screen.getByText("権限がありません").tagName).toBe("P");
-    expect(container.querySelector("form")).toBeNull();
+    expect(screen.queryByText("権限がありません")).toBeNull();
+    expect(container.querySelector("form")).not.toBeNull();
   });
 
-  it("hides the add button and create form from a non-owner with the role", () => {
+  it("shows the add button and create form to a non-owner with customer management permission", () => {
     const actor = {
       ...noRoleActor,
       isOwner: false,
@@ -91,11 +91,25 @@ describe("customer create screen permission", () => {
     window.history.pushState(null, "", "/customers");
     render(<App actor={actor} />);
 
-    expect(screen.queryByText("顧客を追加")).toBeNull();
+    expect(screen.getByText("顧客を追加")).not.toBeNull();
 
     cleanup();
     window.history.pushState(null, "", "/customers/new");
     const { container } = render(<App actor={actor} />);
+
+    expect(screen.queryByText("権限がありません")).toBeNull();
+    expect(container.querySelector("form")).not.toBeNull();
+  });
+
+  it("hides the add button and create form from a non-owner without customer management permission", () => {
+    window.history.pushState(null, "", "/customers");
+    render(<App actor={noRoleActor} />);
+
+    expect(screen.queryByText("顧客を追加")).toBeNull();
+
+    cleanup();
+    window.history.pushState(null, "", "/customers/new");
+    const { container } = render(<App actor={noRoleActor} />);
 
     expect(screen.getByText("権限がありません").tagName).toBe("P");
     expect(container.querySelector("form")).toBeNull();
