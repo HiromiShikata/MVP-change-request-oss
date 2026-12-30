@@ -1199,7 +1199,7 @@ describe("WorkersAiDraftingModel", () => {
       [
         "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
         "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-        "supported lists the pair numbers whose cited section itself states what the entry states. A section about a different feature, a record of a past change that does not state the entry, or a shared word is not support.",
+        "supported lists the pair numbers whose cited section itself says what the entry says. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
       ].join("\n"),
     );
   });
@@ -1385,9 +1385,10 @@ describe("WorkersAiDraftingModel", () => {
       '{"contradicting":[],"supported":[0,1,2,3,4,5,6,7]}',
       '{"supported":[8,9]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
-      request,
-    );
+    const session = new WorkersAiDraftingModel(
+      ai,
+      "@cf/openai/gpt-oss-120b",
+    ).startSession(request);
 
     await expect(
       session.nextStep([
@@ -1432,6 +1433,12 @@ describe("WorkersAiDraftingModel", () => {
     );
     expect(new Set(pairs).size).toBe(pairs.length);
     expect(pairs).toEqual(Array.from({ length: 10 }, (_, index) => index));
+    expect(
+      calls.map(
+        (call) =>
+          (call.input as { reasoning_effort?: string }).reasoning_effort,
+      ),
+    ).toEqual(["low", "medium", "medium"]);
   });
 
   it("keeps at most two citations per drafted item", async () => {
@@ -1590,7 +1597,6 @@ describe("WorkersAiDraftingModel", () => {
         "response_format",
       ]);
       expect(call.input).toMatchObject({
-        reasoning_effort: "low",
         response_format: {
           type: "json_schema",
           json_schema: {
@@ -1600,5 +1606,34 @@ describe("WorkersAiDraftingModel", () => {
         },
       });
     }
+    expect(
+      (calls[0]?.input as { reasoning_effort?: string }).reasoning_effort,
+    ).toBe("low");
+    expect(
+      (calls[1]?.input as { reasoning_effort?: string }).reasoning_effort,
+    ).toBe("medium");
+  });
+
+  it("does not send reasoning effort to the llama model", async () => {
+    const submit =
+      '{"action":"submit","requirement":[{"content":"保管条件を確認する","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
+    const { ai, calls } = scriptedAi([
+      submit,
+      '{"contradicting":[],"supported":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(
+      ai,
+      "@cf/meta/llama-3.1-8b-instruct",
+    ).startSession(request);
+
+    await session.nextStep([]);
+
+    expect(calls).toHaveLength(2);
+    expect(
+      calls.every(
+        (call) =>
+          !("reasoning_effort" in (call.input as Record<string, unknown>)),
+      ),
+    ).toBe(true);
   });
 });
