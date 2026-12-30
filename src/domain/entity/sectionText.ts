@@ -19,21 +19,21 @@ function normalizeText(text: string): string {
 function protectedRanges(text: string): ProtectedRange[] {
   const ranges: ProtectedRange[] = [];
   let lineStart = 0;
-  let fencedStart: number | undefined;
+  let fencedStart: number | null = null;
   while (lineStart <= text.length) {
     const lineBreak = text.indexOf("\n", lineStart);
     const lineEnd = lineBreak === -1 ? text.length : lineBreak;
     if (/^[ \t]*```/u.test(text.slice(lineStart, lineEnd))) {
-      if (fencedStart === undefined) fencedStart = lineStart;
+      if (fencedStart === null) fencedStart = lineStart;
       else {
         ranges.push({ start: fencedStart, end: lineEnd, fenced: true });
-        fencedStart = undefined;
+        fencedStart = null;
       }
     }
     if (lineBreak === -1) break;
     lineStart = lineBreak + 1;
   }
-  if (fencedStart !== undefined)
+  if (fencedStart !== null)
     ranges.push({ start: fencedStart, end: text.length, fenced: true });
 
   let rangeIndex = 0;
@@ -68,16 +68,14 @@ function insideRange(
   ranges: ProtectedRange[],
   position: number,
   rangeIndex: number,
-): { range: ProtectedRange | undefined; index: number } {
+): { range: ProtectedRange | null; index: number } {
   let index = rangeIndex;
   while (index < ranges.length && position >= (ranges[index]?.end ?? 0))
     index += 1;
   const range = ranges[index];
   return {
     range:
-      range && position >= range.start && position < range.end
-        ? range
-        : undefined,
+      range && position >= range.start && position < range.end ? range : null,
     index,
   };
 }
@@ -162,11 +160,7 @@ function nextTokenEnd(
   return end;
 }
 
-function nextStart(
-  position: number,
-  kind: BoundaryKind | undefined,
-  text: string,
-) {
+function nextStart(position: number, kind: BoundaryKind | null, text: string) {
   let start = position;
   if (kind === "line" || kind === "paragraph") {
     while (text[start] === "\n") start += 1;
@@ -217,7 +211,7 @@ function splitNormalizedText(
         ),
     );
     const minimum = start + maximumCharacters / 2;
-    let selected: Boundary | undefined;
+    let selected: Boundary | null = null;
     for (const kind of boundaryKinds) {
       for (
         let index = selectableCandidates.length - 1;
@@ -233,7 +227,7 @@ function splitNormalizedText(
       }
       if (selected) break;
     }
-    selected ??= selectableCandidates.at(-1);
+    selected ??= selectableCandidates.at(-1) ?? null;
     const startRangeResult = insideRange(ranges, start, 0);
     const startRange = startRangeResult.range;
     const tokenEnd = nextTokenEnd(start, text, ranges, startRangeResult.index);
@@ -243,7 +237,7 @@ function splitNormalizedText(
         : Math.min(selected?.position ?? tokenEnd, limit);
     const piece = text.slice(start, end).replace(/[ \t]+$/u, "");
     if (piece) pieces.push(piece);
-    start = nextStart(end, selected?.kind, text);
+    start = nextStart(end, selected?.kind ?? null, text);
   }
   return pieces;
 }
