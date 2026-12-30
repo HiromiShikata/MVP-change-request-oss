@@ -38,8 +38,6 @@ export async function customerCreate(
   input: { name: string; status?: "active" | "inactive" },
 ) {
   const tenant = actorRequirePermission(actor, "customer_management");
-  if (!actor.isOwner)
-    throw new DomainError("forbidden", "この操作の権限がありません");
   const name = requireFilledName(input.name);
   try {
     return await repository(dependencies).createCustomer(
