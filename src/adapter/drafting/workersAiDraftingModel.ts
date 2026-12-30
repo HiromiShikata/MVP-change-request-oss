@@ -12,7 +12,7 @@ export type WorkersAiBinding = {
 };
 
 export const WORKERS_AI_DRAFTING_MODEL =
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  "@cf/openai/gpt-oss-120b";
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_MODEL_CALLS_PER_DRAFT = 7;
@@ -23,7 +23,11 @@ const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
 const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
 const CITATION_CHECK_SYSTEM_PROMPT =
-  "You check drafted entries against the request and cited sections. Reply with exactly one JSON object and nothing else. consistent contains entry numbers that do not contradict the request. supported contains pair numbers whose cited section states the entry content. A general word shared by an entry and section is not enough.";
+  [
+    "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
+    "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
+    "supported lists the pair numbers whose cited section itself states what the entry states. A section about a different feature, a record of a past change that does not state the entry, or a shared word is not support.",
+  ].join("\n");
 
 const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
@@ -33,6 +37,7 @@ const systemPrompt = [
   "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
   "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
   "Cite a section id only when the text of that section describes the subject of the entry, at most two per entry. Use an empty sectionIds array when no section does.",
+  "The request states what to change; document sections only describe the existing system and past changes. Never draft an entry that does what the request forbids or reports as the failure, even when a section describes it.",
   "Search with short words likely to appear in the documents, including product terms in English and Japanese, not source code identifiers.",
   "Search at most three times, then submit the draft.",
   "Never invent section ids. Only cite section ids that appeared in the search results. Write item content in Japanese.",
@@ -47,9 +52,9 @@ function jsonObjectOf(text: string): unknown {
 
 const checkSchema = {
   type: "object",
-  required: ["consistent", "supported"],
+  required: ["contradicting", "supported"],
   properties: {
-    consistent: { type: "array", items: { type: "integer" } },
+    contradicting: { type: "array", items: { type: "integer" } },
     supported: { type: "array", items: { type: "integer" } },
   },
 };
@@ -483,16 +488,16 @@ export class WorkersAiDraftingModel implements DraftingModel {
             ),
           });
           if (
-            !Array.isArray(firstCheck.reply.consistent) ||
-            !firstCheck.reply.consistent.every((entry) =>
+            !Array.isArray(firstCheck.reply.contradicting) ||
+            !firstCheck.reply.contradicting.every((entry) =>
               Number.isInteger(entry),
             ) ||
             !Array.isArray(firstCheck.reply.supported) ||
             !firstCheck.reply.supported.every((pair) => Number.isInteger(pair))
           )
             throw new Error("invalid draft check");
-          const consistent = new Set(firstCheck.reply.consistent);
-          if (!items.some((_, entry) => consistent.has(entry)))
+          const contradicting = new Set(firstCheck.reply.contradicting);
+          if (items.every((_, entry) => contradicting.has(entry)))
             throw new Error(
               "Workers AI drafted no item consistent with the request",
             );
@@ -554,7 +559,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 );
               }),
             }))
-            .filter((_, itemIndex) => consistent.has(itemIndex));
+            .filter((_, itemIndex) => !contradicting.has(itemIndex));
           return { kind: "submit", items };
         }
         throw new Error("invalid drafting action");
