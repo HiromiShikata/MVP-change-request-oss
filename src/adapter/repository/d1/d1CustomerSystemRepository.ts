@@ -48,11 +48,10 @@ export class D1CustomerSystemRepository implements CustomerSystemRepository {
     scopes: CustomerPermissionScope[],
   ) {
     const customerIdSql = `(SELECT c.id FROM customers c WHERE c.tenant_id=? AND c.id=? UNION SELECT s.customer_id FROM customer_systems s WHERE s.tenant_id=? AND s.id=?)`;
-    const sql = `SELECT 1 FROM users u WHERE u.id=? AND u.tenant_id=? AND (?='' OR EXISTS (SELECT 1 FROM customers c WHERE c.id=? AND c.tenant_id=u.tenant_id) OR EXISTS (SELECT 1 FROM customer_systems s WHERE s.id=? AND s.tenant_id=u.tenant_id)) AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=u.id AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc WHERE rc.customer_id IN ${customerIdSql} AND rc.role_id IN (SELECT r.id FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}))) OR EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))`;
+    const sql = `SELECT 1 FROM users u WHERE u.id=? AND u.tenant_id=? AND (EXISTS (SELECT 1 FROM customers c WHERE c.id=? AND c.tenant_id=u.tenant_id) OR EXISTS (SELECT 1 FROM customer_systems s WHERE s.id=? AND s.tenant_id=u.tenant_id)) AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=u.id AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc WHERE rc.customer_id IN ${customerIdSql} AND rc.role_id IN (SELECT r.id FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}))) OR EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code IN (${scopes.map(() => "?").join(",")}) AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))`;
     const values: unknown[] = [
       actorId,
       tenantId,
-      referenceId,
       referenceId,
       referenceId,
       tenantId,
