@@ -10,6 +10,7 @@ import { FormStatus } from "../shared/adapter/presentation/FormStatus";
 import { formSubmitHandler } from "../shared/adapter/presentation/formValues";
 import { MarkdownText } from "../shared/adapter/presentation/MarkdownText";
 import { PageHeading } from "../shared/adapter/presentation/PageHeading";
+import { sectionLocationText } from "../shared/adapter/presentation/sectionLocationText";
 import { apiRequest } from "../shared/adapter/repository/apiClient";
 import { useMutation } from "../shared/adapter/repository/useMutation";
 import { useResource } from "../shared/adapter/repository/useResource";
@@ -199,7 +200,9 @@ export function DocumentDetail({
               id={`section-${section.id}`}
               className="min-w-0 rounded-md border border-border p-3"
             >
-              <h4 className="font-medium">{section.location}</h4>
+              <h4 className="font-medium">
+                {sectionLocationText(section.location)}
+              </h4>
               <MarkdownText source={section.body} />
             </article>
           ))
