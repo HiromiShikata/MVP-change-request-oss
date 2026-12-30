@@ -34,7 +34,12 @@ describe("AnthropicDraftingModel", () => {
                   {
                     category: "requirement",
                     content: "要件",
-                    sectionIds: ["section-a"],
+                    citations: [
+                      {
+                        sectionId: "section-a",
+                        quote: "A sufficiently long cited sentence.",
+                      },
+                    ],
                     effortDays: null,
                   },
                 ],
@@ -57,7 +62,18 @@ describe("AnthropicDraftingModel", () => {
       searches: [{ callId: "search-call", query: "二文字" }],
     });
     const submit = await session.nextStep([
-      { callId: "search-call", sections: [] },
+      {
+        callId: "search-call",
+        sections: [
+          {
+            id: "section-a",
+            documentTitle: "spec",
+            documentKind: "specification",
+            location: "1",
+            body: "A sufficiently long cited sentence.",
+          },
+        ],
+      },
     ]);
     expect(submit).toEqual({
       kind: "submit",
@@ -66,7 +82,7 @@ describe("AnthropicDraftingModel", () => {
           category: "requirement",
           content: "要件",
           sectionIds: ["section-a"],
-          quotes: {},
+          quotes: { "section-a": "A sufficiently long cited sentence." },
           effortDays: null,
         },
       ],
@@ -115,6 +131,168 @@ describe("AnthropicDraftingModel", () => {
       "server-side-fallback-2026-07-01",
     );
   });
+
+  it("describes a required verbatim quote for each submitted citation", async () => {
+    let body: Record<string, unknown> = {};
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        body = JSON.parse(await new Request(input, init).text());
+        return Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: { items: [] },
+            },
+          ],
+        });
+      },
+    );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession({
+      model: "m",
+      title: "t",
+      body: "b",
+      systemLabel: null,
+    });
+    await session.nextStep([]);
+    expect(body.tools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "submit_draft",
+          input_schema: {
+            type: "object",
+            properties: {
+              items: {
+                type: "array",
+                items: expect.objectContaining({
+                  properties: expect.objectContaining({
+                    citations: {
+                      type: "array",
+                      items: expect.objectContaining({
+                        properties: expect.objectContaining({
+                          sectionId: { type: "string" },
+                          quote: expect.objectContaining({ type: "string" }),
+                        }),
+                        required: expect.arrayContaining([
+                          "sectionId",
+                          "quote",
+                        ]),
+                      }),
+                    },
+                  }),
+                }),
+              },
+            },
+            required: ["items"],
+            additionalProperties: false,
+          },
+        }),
+      ]),
+    );
+  });
+
+  it.each([
+    {
+      name: "verbatim from the end of the full section",
+      body: `${"prefix ".repeat(500)}A complete supported sentence appears here.`,
+      quote: "A complete supported sentence appears here.",
+      kept: true,
+    },
+    {
+      name: "whitespace differences",
+      body: "A complete supported\nsentence appears here.",
+      quote: "A complete supported sentence appears here.",
+      kept: true,
+    },
+    {
+      name: "not in the section",
+      body: "A complete supported sentence appears here.",
+      quote: "A complete unsupported sentence appears here.",
+      kept: false,
+    },
+    {
+      name: "heading only",
+      body: "## A sufficiently long heading",
+      quote: "## A sufficiently long heading",
+      kept: false,
+    },
+    { name: "too short", body: "Short text", quote: "Short text", kept: false },
+    {
+      name: "unknown section",
+      body: "A complete supported sentence appears here.",
+      quote: "A complete supported sentence appears here.",
+      kept: false,
+      citationId: "unknown",
+    },
+  ])(
+    "validates $name citation",
+    async ({ body, quote, kept, citationId = "s1" }) => {
+      let callCount = 0;
+      const fetch = vi.fn(async () => {
+        callCount++;
+        return Response.json({
+          stop_reason: "tool_use",
+          content: [
+            callCount === 1
+              ? {
+                  type: "tool_use",
+                  id: "search",
+                  name: "search_document_sections",
+                  input: { query: "query" },
+                }
+              : {
+                  type: "tool_use",
+                  id: "submit",
+                  name: "submit_draft",
+                  input: {
+                    items: [
+                      {
+                        category: "requirement",
+                        content: "Requirement",
+                        citations: [{ sectionId: citationId, quote }],
+                        effortDays: null,
+                      },
+                    ],
+                  },
+                },
+          ],
+        });
+      });
+      const session = new AnthropicDraftingModel(
+        "fake-key",
+        fetch,
+      ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+      await session.nextStep([]);
+      const result = await session.nextStep([
+        {
+          callId: "search",
+          sections: [
+            {
+              id: "s1",
+              documentTitle: "spec",
+              documentKind: "specification",
+              location: "1",
+              body,
+            },
+          ],
+        },
+      ]);
+      expect(result).toEqual({
+        kind: "submit",
+        items: [
+          {
+            category: "requirement",
+            content: "Requirement",
+            sectionIds: kept ? ["s1"] : [],
+            quotes: kept ? { s1: quote } : {},
+            effortDays: null,
+          },
+        ],
+      });
+    },
+  );
 
   it("preserves assistant blocks and sends all tool results in one user message", async () => {
     const calls: Request[] = [];
