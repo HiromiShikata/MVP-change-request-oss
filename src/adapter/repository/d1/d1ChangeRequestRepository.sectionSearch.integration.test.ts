@@ -502,4 +502,62 @@ describe("D1 change request section search", { timeout: 60000 }, () => {
       ]);
     },
   );
+  it("persists citation quotes and returns them with item sections", async () => {
+    const quote = "A complete supporting sentence.";
+    await harness.env.DB.prepare(
+      "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    )
+      .bind(
+        "document-a",
+        tenantId,
+        "Specification",
+        "specification",
+        null,
+        "hash",
+        "succeeded",
+        null,
+        "spec.md",
+        "2026-01-01",
+      )
+      .run();
+    await harness.env.DB.prepare(
+      "INSERT INTO document_sections(id,tenant_id,document_id,position,location,body) VALUES(?,?,?,?,?,?)",
+    )
+      .bind("section-a", tenantId, "document-a", 0, "1", quote)
+      .run();
+    await harness.env.DB.prepare(
+      "INSERT INTO change_requests(id,tenant_id,customer_system_id,assigned_user_id,title,body,received_on,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    )
+      .bind(
+        "request-a",
+        tenantId,
+        null,
+        null,
+        "Title",
+        "Body",
+        "2026-01-01",
+        "drafting",
+        "2026-01-01",
+      )
+      .run();
+    await repository.changeRequestReplaceItems(tenantId, "request-a", [
+      {
+        category: "requirement",
+        content: "Requirement",
+        sectionIds: ["section-a"],
+        quotes: { "section-a": quote },
+        effortDays: null,
+      },
+    ]);
+    const request = await repository.changeRequestGet(
+      tenantId,
+      "actor-a",
+      "request-a",
+    );
+    expect(request?.items).toEqual([
+      expect.objectContaining({
+        sections: [expect.objectContaining({ id: "section-a", quote })],
+      }),
+    ]);
+  });
 });

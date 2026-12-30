@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { WorkersAiDraftingModel } from "@/adapter/drafting/workersAiDraftingModel";
 import { hashPassword } from "@/domain/password";
@@ -445,7 +453,11 @@ describe("change request draft use case", { timeout: 60000 }, () => {
   it("stores every category item in order and only supported citation links", async () => {
     await seedRequest("request-a", "system-a");
     for (const id of ["evidence-a", "evidence-b", "evidence-c", "evidence-d"])
-      await seedDocument({ id, systemId: "system-a", body: "keyword" });
+      await seedDocument({
+        id,
+        systemId: "system-a",
+        body: "keyword supporting sentence",
+      });
 
     const model = new WorkersAiDraftingModel(
       {
@@ -457,7 +469,13 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             messages.messages[0]?.content.includes("You check drafted entries")
           )
             return {
-              response: '{"contradicting":[],"supported":[0,2,4,6]}',
+              response: JSON.stringify({
+                contradicting: [],
+                supported: [0, 2, 4, 6].map((pair) => ({
+                  pair,
+                  quote: "keyword supporting sentence",
+                })),
+              }),
             };
           if (
             messages.messages.some((message) =>
@@ -691,5 +709,47 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       .first<{ status: string }>();
     expect(status?.status).toBe("draft_failed");
     expect(mailer.failures).toHaveLength(1);
+  });
+  it("saves only returned sections with a non-empty quote", async () => {
+    await seedRequest("request-a", "system-a");
+    await seedDocument({
+      id: "a",
+      systemId: "system-a",
+      body: "shared searchable sentence a",
+    });
+    await seedDocument({
+      id: "b",
+      systemId: "system-a",
+      body: "shared searchable sentence b",
+    });
+    const model = new ScriptedDraftingModel([
+      { kind: "search", searches: [{ callId: "search", query: "shared" }] },
+      {
+        kind: "submit",
+        items: [
+          {
+            category: "requirement",
+            content: "要件",
+            sectionIds: ["a-section", "b-section"],
+            quotes: { "a-section": "shared searchable sentence a" },
+            effortDays: null,
+          },
+        ],
+      },
+    ]);
+    const deps = dependencies(model);
+    const replace = vi
+      .spyOn(deps.changeRequests, "changeRequestReplaceItems")
+      .mockResolvedValue();
+    await changeRequestDraftRun(deps, {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+    expect(replace).toHaveBeenCalledWith("tenant-a", "request-a", [
+      expect.objectContaining({
+        sectionIds: ["a-section"],
+        quotes: { "a-section": "shared searchable sentence a" },
+      }),
+    ]);
   });
 });

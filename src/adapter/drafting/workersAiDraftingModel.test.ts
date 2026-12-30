@@ -922,11 +922,23 @@ describe("WorkersAiDraftingModel", () => {
   it.each([
     {
       name: "string response",
-      response: '{"contradicting":[],"supported":[0,2]}',
+      response: JSON.stringify({
+        contradicting: [],
+        supported: [
+          { pair: 0, quote: "A".repeat(15) },
+          { pair: 2, quote: "B".repeat(15) },
+        ],
+      }),
     },
     {
       name: "object response",
-      response: { contradicting: [], supported: [0, 2] },
+      response: {
+        contradicting: [],
+        supported: [
+          { pair: 0, quote: "A".repeat(15) },
+          { pair: 2, quote: "B".repeat(15) },
+        ],
+      },
     },
   ])(
     "checks returned citations once after an accepted submit with a $name",
@@ -974,12 +986,14 @@ describe("WorkersAiDraftingModel", () => {
             category: "requirement",
             content: "要件A",
             sectionIds: ["s1"],
+            quotes: { s1: "A".repeat(15) },
             effortDays: null,
           },
           {
             category: "requirement",
             content: "要件B",
             sectionIds: ["s2"],
+            quotes: { s2: "B".repeat(15) },
             effortDays: 1,
           },
         ],
@@ -1023,7 +1037,14 @@ describe("WorkersAiDraftingModel", () => {
           required: ["contradicting", "supported"],
           properties: {
             contradicting: { type: "array", items: { type: "integer" } },
-            supported: { type: "array", items: { type: "integer" } },
+            supported: {
+              type: "array",
+              items: expect.objectContaining({
+                properties: expect.objectContaining({
+                  quote: { type: "string" },
+                }),
+              }),
+            },
           },
         },
       });
@@ -1382,8 +1403,19 @@ describe("WorkersAiDraftingModel", () => {
     });
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[0,1,2,3,4,5,6,7]}',
-      '{"supported":[8,9]}',
+      JSON.stringify({
+        contradicting: [],
+        supported: Array.from({ length: 8 }, (_, pair) => ({
+          pair,
+          quote: `本文${pair}${"x".repeat(20)}`,
+        })),
+      }),
+      JSON.stringify({
+        supported: [8, 9].map((pair) => ({
+          pair,
+          quote: `本文${pair}${"x".repeat(20)}`,
+        })),
+      }),
     ]);
     const session = new WorkersAiDraftingModel(
       ai,
@@ -1411,6 +1443,12 @@ describe("WorkersAiDraftingModel", () => {
             `section-${itemIndex * 2}`,
             `section-${itemIndex * 2 + 1}`,
           ],
+          quotes: Object.fromEntries(
+            [itemIndex * 2, itemIndex * 2 + 1].map((pair) => [
+              `section-${pair}`,
+              `本文${pair}${"x".repeat(20)}`,
+            ]),
+          ),
         })),
       ],
     });
@@ -1457,8 +1495,19 @@ describe("WorkersAiDraftingModel", () => {
     });
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]}',
-      '{"supported":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]}',
+      JSON.stringify({
+        contradicting: [],
+        supported: Array.from({ length: 20 }, (_, pair) => ({
+          pair,
+          quote: `本文${pair}${"y".repeat(20)}`,
+        })),
+      }),
+      JSON.stringify({
+        supported: Array.from({ length: 20 }, (_, pair) => ({
+          pair,
+          quote: `本文${pair}${"y".repeat(20)}`,
+        })),
+      }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1517,7 +1566,13 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","requirement":[{"content":"保管条件を確認する","sectionIds":["s1","s2","s3"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
     const { ai } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[0,1]}',
+      JSON.stringify({
+        contradicting: [],
+        supported: [
+          { pair: 0, quote: "s1 supporting sentence" },
+          { pair: 1, quote: "s2 supporting sentence" },
+        ],
+      }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1532,7 +1587,7 @@ describe("WorkersAiDraftingModel", () => {
               documentTitle: "仕様書",
               documentKind: "specification",
               location: id,
-              body: id,
+              body: `${id} supporting sentence`,
             })),
           ],
         },
@@ -1637,5 +1692,66 @@ describe("WorkersAiDraftingModel", () => {
           !("reasoning_effort" in (call.input as Record<string, unknown>)),
       ),
     ).toBe(true);
+  });
+  it.each([
+    {
+      name: "verbatim",
+      body: "A complete supported sentence appears here.",
+      quote: "A complete supported sentence appears here.",
+      kept: true,
+    },
+    {
+      name: "changed character",
+      body: "A complete supported sentence appears here.",
+      quote: "A complete supported sentence appears hare.",
+      kept: false,
+    },
+    {
+      name: "heading only",
+      body: "## A sufficiently long heading",
+      quote: "## A sufficiently long heading",
+      kept: false,
+    },
+    {
+      name: "line break difference",
+      body: "A complete supported\nsentence appears here.",
+      quote: "A complete supported sentence appears here.",
+      kept: true,
+    },
+  ])("verifies a $name citation quote", async ({ body, quote, kept }) => {
+    const submit = JSON.stringify({
+      action: "submit",
+      requirement: [{ content: "要件", sectionIds: ["s1"], effortDays: null }],
+      affected_scope: [],
+      test_viewpoint: [],
+      estimate: [],
+    });
+    const { ai } = scriptedAi([
+      submit,
+      JSON.stringify({ contradicting: [], supported: [{ pair: 0, quote }] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+    const result = await session.nextStep([
+      {
+        callId: "search-1-0",
+        sections: [
+          {
+            id: "s1",
+            documentTitle: "仕様書",
+            documentKind: "specification",
+            location: "1",
+            body,
+          },
+        ],
+      },
+    ]);
+    expect(result).toMatchObject({
+      kind: "submit",
+      items: [
+        { sectionIds: kept ? ["s1"] : [], quotes: kept ? { s1: quote } : {} },
+      ],
+    });
   });
 });
