@@ -45,3 +45,32 @@ export const Detail: StoryObj<typeof DocumentDetail> = {
     />
   ),
 };
+
+export const MarkdownHeadingLocation: StoryObj<typeof DocumentDetail> = {
+  render: () => (
+    <DocumentDetail
+      document={{
+        id: "document-a",
+        title: "Sample changelog",
+        kind: "change_record",
+        sourceUrl: null,
+        ingestStatus: "succeeded",
+        ingestError: null,
+        fileName: "CHANGELOG.md",
+        createdAt: "2026-12-27T00:00:00Z",
+        sectionCount: 1,
+        customerSystemIds: [],
+        sections: [
+          {
+            id: "section-a",
+            location:
+              "[2.308.0](https://github.com/example/sample-tool/compare/v2.307.1...v2.308.0) (2026-12-27) / / Features",
+            body: "- Improve the sample tool's feature summary.",
+          },
+        ],
+      }}
+      systems={[]}
+      reload={async () => undefined}
+    />
+  ),
+};
