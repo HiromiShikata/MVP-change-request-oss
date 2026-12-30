@@ -627,24 +627,20 @@ describe("D1 change request section search", { timeout: 60000 }, () => {
       )
       .run();
     const statements = [];
-    for (let index = 0; index < 1100; index++) {
-      const id = `common-${index}`;
-      const body = "commonword";
-      statements.push(
-        db
-          .prepare(
-            "INSERT INTO document_sections(id,tenant_id,document_id,position,location,body) VALUES(?,?,?,?,?,?)",
-          )
-          .bind(id, tenantId, "document-cap", index, id, body),
-      );
-      statements.push(
-        db
-          .prepare(
-            "INSERT INTO document_section_search(section_id,tenant_id,body) VALUES(?,?,?)",
-          )
-          .bind(id, tenantId, body),
-      );
-    }
+    statements.push(
+      db
+        .prepare(
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1099) INSERT INTO document_sections(id,tenant_id,document_id,position,location,body) SELECT 'common-' || i, ?, 'document-cap', i, 'common-' || i, 'commonword' FROM n",
+        )
+        .bind(tenantId),
+    );
+    statements.push(
+      db
+        .prepare(
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1099) INSERT INTO document_section_search(section_id,tenant_id,body) SELECT 'common-' || i, ?, 'commonword' FROM n",
+        )
+        .bind(tenantId),
+    );
     statements.push(
       db
         .prepare(
