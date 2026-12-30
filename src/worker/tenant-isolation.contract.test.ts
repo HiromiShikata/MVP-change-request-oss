@@ -4,6 +4,7 @@ import { hashPassword } from "@/domain/password";
 import {
   assignRole,
   createTestHarness,
+  grantScope,
   insertRole,
   insertTenant,
   insertUser,
@@ -144,6 +145,7 @@ describe("tenant isolation contract", { timeout: 60000 }, () => {
   let harness: TestHarness;
   let passwordHash: string;
   let ownerACookie: string;
+  let unrestrictedDocumentManagerCookie: string;
 
   beforeAll(async () => {
     harness = await createTestHarness();
@@ -168,6 +170,13 @@ describe("tenant isolation contract", { timeout: 60000 }, () => {
       name: "Owner B",
       passwordHash,
     });
+    await insertUser(harness.env.DB, {
+      id: "unrestricted-document-manager-a",
+      tenantId: "tenant-a",
+      email: "unrestricted-document-manager-a@example.com",
+      name: "Unrestricted Document Manager A",
+      passwordHash,
+    });
     await insertRole(harness.env.DB, {
       id: "owner-role-a",
       tenantId: "tenant-a",
@@ -180,11 +189,30 @@ describe("tenant isolation contract", { timeout: 60000 }, () => {
       name: "Owner",
       fixed: 1,
     });
+    await insertRole(harness.env.DB, {
+      id: "unrestricted-document-manager-role-a",
+      tenantId: "tenant-a",
+      name: "Unrestricted Document Manager",
+    });
     await assignRole(harness.env.DB, "owner-a", "owner-role-a");
     await assignRole(harness.env.DB, "owner-b", "owner-role-b");
+    await assignRole(
+      harness.env.DB,
+      "unrestricted-document-manager-a",
+      "unrestricted-document-manager-role-a",
+    );
+    await grantScope(
+      harness.env.DB,
+      "unrestricted-document-manager-role-a",
+      "document_management",
+    );
     await seedTenantData(harness);
     ownerACookie = await login(harness, "owner-a@example.com");
     await login(harness, "owner-b@example.com");
+    unrestrictedDocumentManagerCookie = await login(
+      harness,
+      "unrestricted-document-manager-a@example.com",
+    );
   }, 60000);
 
   afterAll(async () => {
@@ -253,6 +281,33 @@ describe("tenant isolation contract", { timeout: 60000 }, () => {
     });
     const afterItems = (await after.json()) as { items: unknown[] };
     expect(afterItems.items).toHaveLength(beforeItems.items.length);
+  });
+
+  it("allows an unrestricted document manager to create an unlinked document", async () => {
+    const form = new FormData();
+    form.set("file", new File(["# Unlinked document\ncontent"], "unlinked.md"));
+    form.set("title", "Unlinked document");
+    form.set("kind", "specification");
+    const response = await harness.request("/api/documents", {
+      method: "POST",
+      headers: { cookie: unrestrictedDocumentManagerCookie },
+      body: form,
+    });
+    expect(response.status).toBe(201);
+  });
+
+  it("allows an unrestricted document manager to create a document linked to an own-tenant system", async () => {
+    const form = new FormData();
+    form.set("file", new File(["# Linked document\ncontent"], "linked.md"));
+    form.set("title", "Linked document");
+    form.set("kind", "specification");
+    form.set("customerSystemIds", ownerASystemId);
+    const response = await harness.request("/api/documents", {
+      method: "POST",
+      headers: { cookie: unrestrictedDocumentManagerCookie },
+      body: form,
+    });
+    expect(response.status).toBe(201);
   });
 
   it("rejects adding a system to another tenant's customer", async () => {
