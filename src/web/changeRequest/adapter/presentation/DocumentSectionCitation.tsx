@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AppLink } from "../../../shared/adapter/presentation/AppLink";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
+import { sectionLocationText } from "../../../shared/adapter/presentation/sectionLocationText";
 
 export type DocumentSectionCitationSection = {
   id: string;
@@ -26,7 +27,8 @@ export function DocumentSectionCitation({
         className="min-w-0 break-words font-medium underline"
         href={`/documents/${section.documentId}#section-${section.id}`}
       >
-        <span>{section.documentTitle}</span> / <span>{section.location}</span>
+        <span>{section.documentTitle}</span> /{" "}
+        <span>{sectionLocationText(section.location)}</span>
       </AppLink>
       <MarkdownText source={body} />
       {hasOverflow ? (

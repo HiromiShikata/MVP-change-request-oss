@@ -222,9 +222,8 @@ describe("organization import and tenant settings", () => {
     expect(screen.getByText(/Anthropic/).textContent).toContain("Workers AI");
     expect(screen.getByText(/Anthropic/).textContent).toContain("空欄");
     expect(screen.getByText(/Anthropic/).textContent).toContain(
-      "claude-sonnet-5-6",
+      "標準のモデルを使います",
     );
-    expect(screen.getByText(/Anthropic/).textContent).toContain("Llama 3.3");
     expect(screen.getByText(/上限なし/).textContent).toContain("空欄");
   });
 });

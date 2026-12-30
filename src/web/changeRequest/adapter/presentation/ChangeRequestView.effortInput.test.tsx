@@ -97,4 +97,96 @@ describe("ChangeRequestView effort input", () => {
     expect(input.value).toBe("12.5");
     expect(saves.map((save) => save.value)).toEqual([1, 12, 12.5]);
   });
+
+  it("renders exactly one effort input or value according to visibility and status", () => {
+    const cases = [
+      {
+        name: "hidden",
+        effortVisible: false,
+        reviewStatus: "unreviewed" as const,
+        effortDays: null,
+        inputCount: 0,
+        valueCount: 0,
+      },
+      {
+        name: "editable and empty",
+        effortVisible: true,
+        reviewStatus: "unreviewed" as const,
+        effortDays: null,
+        inputCount: 1,
+        valueCount: 0,
+      },
+      {
+        name: "editable with a value",
+        effortVisible: true,
+        reviewStatus: "unreviewed" as const,
+        effortDays: 3,
+        inputCount: 1,
+        valueCount: 0,
+      },
+      {
+        name: "confirmed and empty",
+        effortVisible: true,
+        reviewStatus: "confirmed" as const,
+        effortDays: null,
+        inputCount: 0,
+        valueCount: 1,
+      },
+      {
+        name: "confirmed with a value",
+        effortVisible: true,
+        reviewStatus: "confirmed" as const,
+        effortDays: 3,
+        inputCount: 0,
+        valueCount: 1,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const { container } = render(
+        <ChangeRequestView
+          request={{
+            id: `request-${testCase.name}`,
+            title: "Request",
+            body: "Body",
+            status: "reviewing",
+            effortVisible: testCase.effortVisible,
+            histories: [],
+            items: [
+              {
+                id: "item-a",
+                category: "estimate",
+                content: "Estimate content",
+                reviewStatus: testCase.reviewStatus,
+                effortDays: testCase.effortDays,
+                sections: [],
+              },
+            ],
+          }}
+          onItemEdit={vi.fn(async () => undefined)}
+          onItemConfirm={vi.fn(async () => undefined)}
+          onItemEffort={vi.fn(async () => undefined)}
+        />,
+      );
+
+      expect(container.querySelectorAll('input[type="number"]')).toHaveLength(
+        testCase.inputCount,
+      );
+      expect(
+        Array.from(container.querySelectorAll("span")).filter(
+          (element) =>
+            element.textContent ===
+            (testCase.effortDays === null ? "未入力" : "3日"),
+        ),
+      ).toHaveLength(testCase.valueCount);
+      if (testCase.inputCount === 1) {
+        expect(
+          container
+            .querySelector('input[type="number"]')
+            ?.getAttribute("placeholder"),
+        ).toBe("未入力");
+      }
+      cleanup();
+    }
+  });
 });
