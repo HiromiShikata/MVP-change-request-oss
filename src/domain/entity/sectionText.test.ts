@@ -201,6 +201,30 @@ describe("sectionTextSplit", () => {
 describe("isCitableQuote", () => {
   it.each([
     {
+      name: "fenced hash line",
+      body: "```sh\n# set the production key through an environment variable\n```",
+      quote: "# set the production key through an environment variable",
+      expected: true,
+    },
+    {
+      name: "fenced hash line shorter than fifteen",
+      body: "```sh\n# set key\n```",
+      quote: "# set key",
+      expected: true,
+    },
+    {
+      name: "fenced hash text absent from the fence",
+      body: "```sh\n# other comment\n```",
+      quote: "# set the production key",
+      expected: false,
+    },
+    {
+      name: "heading outside a fence with the same text as a fenced line",
+      body: "# Production key guide\n\n```sh\n# set key\n```",
+      quote: "# Production key guide",
+      expected: false,
+    },
+    {
       name: "exact",
       body: "Before: This is a complete sentence. After.",
       quote: "This is a complete sentence.",
