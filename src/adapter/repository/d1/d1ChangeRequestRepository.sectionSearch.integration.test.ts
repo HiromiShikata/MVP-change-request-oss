@@ -193,6 +193,53 @@ describe("D1 change request section search", { timeout: 60000 }, () => {
     ]);
   });
 
+  it("finds a section matching a word at the end of a 60-word query", async () => {
+    const db = harness.env.DB;
+    await db
+      .prepare(
+        "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      )
+      .bind(
+        "document-a",
+        tenantId,
+        "Specification",
+        "specification",
+        null,
+        "hash-a",
+        "succeeded",
+        null,
+        "spec.md",
+        "2026-01-01",
+      )
+      .run();
+    const words = Array.from(
+      { length: 60 },
+      (_, index) => `word${String(index).padStart(2, "0")}`,
+    );
+    const body = "word59";
+    await db
+      .prepare(
+        "INSERT INTO document_sections(id,tenant_id,document_id,position,location,body) VALUES(?,?,?,?,?,?)",
+      )
+      .bind("section-a", tenantId, "document-a", 0, "1", body)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO document_section_search(section_id,tenant_id,body) VALUES(?,?,?)",
+      )
+      .bind("section-a", tenantId, body)
+      .run();
+
+    const results = await repository.sectionSearch(
+      { tenantId, customerSystemId: null },
+      words.join(" "),
+    );
+
+    expect(results).toEqual([
+      expect.objectContaining({ id: "section-a", body }),
+    ]);
+  });
+
   it.each(punctuationQueries)(
     "returns a matching section without error for %s",
     async (query) => {
