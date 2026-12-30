@@ -40,6 +40,48 @@ function scriptedAiResults(results: unknown[]) {
 }
 
 describe("WorkersAiDraftingModel", () => {
+  it("submits multiple separately categorized request sentences", async () => {
+    const { ai } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          { content: "要件一", sectionIds: [], effortDays: null },
+          { content: "要件二", sectionIds: [], effortDays: null },
+        ],
+        affected_scope: [
+          { content: "範囲一", sectionIds: [], effortDays: null },
+        ],
+        test_viewpoint: [
+          { content: "試験一", sectionIds: [], effortDays: null },
+        ],
+        estimate: [{ content: "見積一", sectionIds: [], effortDays: 1 }],
+      }),
+      '{"contradicting":[],"supported":[]}',
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+    const result = await session.nextStep([]);
+    expect(result).toMatchObject({
+      kind: "submit",
+      items: [
+        { category: "requirement", content: "要件一" },
+        { category: "requirement", content: "要件二" },
+        { category: "affected_scope", content: "範囲一" },
+        { category: "test_viewpoint", content: "試験一" },
+        { category: "estimate", content: "見積一" },
+      ],
+    });
+  });
+
+  it("uses gpt-oss-120b as the default model", async () => {
+    const { ai, calls } = scriptedAi([
+      '{"action":"search","queries":["test"]}',
+    ]);
+    await new WorkersAiDraftingModel(ai).startSession(request).nextStep([]);
+    expect(calls[0].model).toBe("@cf/openai/gpt-oss-120b");
+  });
+
   it("requests the drafting action schema on every normal call", async () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',

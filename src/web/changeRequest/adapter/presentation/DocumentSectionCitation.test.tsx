@@ -61,15 +61,15 @@ describe("DocumentSectionCitation", () => {
     );
   });
 
-  it("shows only the first 200 body characters until expansion", () => {
-    const marker = "HIDDEN_MARKER";
-    const longBody = `${"a".repeat(200)}${marker}`;
+  it("shows a boundary-safe excerpt until expansion", () => {
+    const marker = "boundaryWord";
+    const longBody = `${"word ".repeat(39)}${marker} tail`;
 
     render(
       <DocumentSectionCitation section={{ ...section, body: longBody }} />,
     );
 
-    expect(screen.getByText("a".repeat(200))).toBeTruthy();
+    expect(screen.getByText("word ".repeat(39).trim())).toBeTruthy();
     expect(screen.queryByText(marker)).toBeNull();
     const button = screen.getByRole("button");
     expect(button.getAttribute("aria-expanded")).toBe("false");
