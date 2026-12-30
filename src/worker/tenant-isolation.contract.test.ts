@@ -306,6 +306,148 @@ describe("tenant isolation contract", { timeout: 60000 }, () => {
     expect(after.results).toEqual(before.results);
   });
 
+  it("rejects reading another tenant's customer", async () => {
+    const response = await harness.request("/api/customers/customer-b", {
+      headers: { cookie: ownerACookie },
+    });
+    expect([403, 404]).toContain(response.status);
+
+    const customer = await harness.env.DB.prepare(
+      "SELECT name FROM customers WHERE id=?",
+    )
+      .bind("customer-b")
+      .first<{ name: string }>();
+    expect(customer?.name).toBe("Customer B");
+  });
+
+  it("rejects updating another tenant's customer", async () => {
+    const response = await harness.request("/api/customers/customer-b", {
+      method: "PUT",
+      headers: { cookie: ownerACookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Changed by A", status: "active" }),
+    });
+    expect([403, 404]).toContain(response.status);
+
+    const customer = await harness.env.DB.prepare(
+      "SELECT name FROM customers WHERE id=?",
+    )
+      .bind("customer-b")
+      .first<{ name: string }>();
+    expect(customer?.name).toBe("Customer B");
+  });
+
+  it("rejects updating another tenant's system", async () => {
+    const response = await harness.request(
+      "/api/customers/customer-b/systems/system-b",
+      {
+        method: "PUT",
+        headers: { cookie: ownerACookie, "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Changed by A",
+          product: "Product B",
+          version: "2",
+        }),
+      },
+    );
+    expect([403, 404]).toContain(response.status);
+
+    const system = await harness.env.DB.prepare(
+      "SELECT name FROM customer_systems WHERE id=?",
+    )
+      .bind(ownerBSystemId)
+      .first<{ name: string }>();
+    expect(system?.name).toBe("System B");
+  });
+
+  it("rejects reading another tenant's change request", async () => {
+    const response = await harness.request(
+      `/api/change-requests/${ownerBChangeRequestId}`,
+      { headers: { cookie: ownerACookie } },
+    );
+    expect([403, 404]).toContain(response.status);
+
+    const request = await harness.env.DB.prepare(
+      "SELECT title FROM change_requests WHERE id=?",
+    )
+      .bind(ownerBChangeRequestId)
+      .first<{ title: string }>();
+    expect(request?.title).toBe("Tenant B request");
+  });
+
+  it("rejects reading another tenant's change-request output", async () => {
+    const response = await harness.request(
+      `/api/change-requests/${ownerBChangeRequestId}/output`,
+      { headers: { cookie: ownerACookie } },
+    );
+    expect([403, 404]).toContain(response.status);
+
+    const request = await harness.env.DB.prepare(
+      "SELECT status FROM change_requests WHERE id=?",
+    )
+      .bind(ownerBChangeRequestId)
+      .first<{ status: string }>();
+    expect(request?.status).toBe("received");
+  });
+
+  it("rejects requesting a draft for another tenant's change request", async () => {
+    const response = await harness.request(
+      `/api/change-requests/${ownerBChangeRequestId}/draft`,
+      { method: "POST", headers: { cookie: ownerACookie } },
+    );
+    expect([403, 404]).toContain(response.status);
+
+    const request = await harness.env.DB.prepare(
+      "SELECT status FROM change_requests WHERE id=?",
+    )
+      .bind(ownerBChangeRequestId)
+      .first<{ status: string }>();
+    expect(request?.status).toBe("received");
+    expect(harness.draftMessages).toHaveLength(0);
+  });
+
+  it("rejects assigning another tenant's change request", async () => {
+    const response = await harness.request(
+      `/api/change-requests/${ownerBChangeRequestId}/assignee`,
+      {
+        method: "PUT",
+        headers: { cookie: ownerACookie, "content-type": "application/json" },
+        body: JSON.stringify({ assignedUserId: "owner-a" }),
+      },
+    );
+    expect([403, 404]).toContain(response.status);
+
+    const request = await harness.env.DB.prepare(
+      "SELECT assigned_user_id FROM change_requests WHERE id=?",
+    )
+      .bind(ownerBChangeRequestId)
+      .first<{ assigned_user_id: string | null }>();
+    expect(request?.assigned_user_id).toBeNull();
+  });
+
+  it("allows reading a change request from the owner's tenant", async () => {
+    await harness.env.DB.prepare(
+      "INSERT INTO change_requests (id, tenant_id, customer_system_id, assigned_user_id, title, body, received_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(
+        "change-request-a",
+        "tenant-a",
+        ownerASystemId,
+        null,
+        "Tenant A request",
+        "Tenant A request body",
+        "2026-12-30",
+        "received",
+        new Date().toISOString(),
+      )
+      .run();
+
+    const response = await harness.request(
+      "/api/change-requests/change-request-a",
+      { headers: { cookie: ownerACookie } },
+    );
+    expect(response.status).toBe(200);
+  });
+
   it("allows own-tenant customer systems, change requests, and document details", async () => {
     const systemResponse = await harness.request(
       "/api/customers/customer-a/systems",
