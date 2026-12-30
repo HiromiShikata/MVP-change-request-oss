@@ -9,6 +9,14 @@ describe("AnthropicDraftingModel", () => {
       async (input: RequestInfo | URL, init?: RequestInit) => {
         calls.push(new Request(input, init));
         const requestNumber = calls.length;
+        if (requestNumber === 3) {
+          return Response.json({
+            stop_reason: "end_turn",
+            content: [
+              { type: "text", text: '{"contradicting":[],"supported":[]}' },
+            ],
+          });
+        }
         if (requestNumber === 1) {
           return Response.json({
             stop_reason: "tool_use",
@@ -232,6 +240,14 @@ describe("AnthropicDraftingModel", () => {
       let callCount = 0;
       const fetch = vi.fn(async () => {
         callCount++;
+        if (callCount === 3) {
+          return Response.json({
+            stop_reason: "end_turn",
+            content: [
+              { type: "text", text: '{"contradicting":[],"supported":[]}' },
+            ],
+          });
+        }
         return Response.json({
           stop_reason: "tool_use",
           content: [

@@ -6,6 +6,13 @@ import type {
   DraftingSession,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
+import {
+  CITATION_CHECK_SYSTEM_PROMPT,
+  checkedDraft,
+  checkSchema,
+  supportedSchema,
+  validSupported,
+} from "./draftingCheck";
 import { proposal, record, string } from "./draftingProposal";
 
 export type WorkersAiBinding = {
@@ -22,11 +29,6 @@ const MAX_CONTEXT_CHARACTERS = 16000;
 const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
 const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
-const CITATION_CHECK_SYSTEM_PROMPT = [
-  "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
-  "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped, even as one of several alternatives. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-  "supported lists objects with pair and quote for pairs whose cited section itself says what the entry says. Copy the sentence of the section that states the entry character for character as quote; an entry you cannot quote is not supported. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
-].join("\n");
 
 const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
@@ -48,39 +50,6 @@ function jsonObjectOf(text: string): unknown {
   if (start === -1 || end <= start) throw new Error("invalid drafting reply");
   return JSON.parse(text.slice(start, end + 1));
 }
-
-const supportedSchema = {
-  type: "array",
-  items: {
-    type: "object",
-    required: ["pair", "quote"],
-    properties: { pair: { type: "integer" }, quote: { type: "string" } },
-  },
-};
-
-function validSupported(
-  value: unknown,
-): value is { pair: number; quote: string }[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        typeof entry === "object" &&
-        entry !== null &&
-        Number.isInteger(entry.pair) &&
-        typeof entry.quote === "string",
-    )
-  );
-}
-
-const checkSchema = {
-  type: "object",
-  required: ["contradicting", "supported"],
-  properties: {
-    contradicting: { type: "array", items: { type: "integer" } },
-    supported: supportedSchema,
-  },
-};
 
 function modelInput(
   model: string,
@@ -513,19 +482,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               "medium",
             ),
           });
-          if (
-            !Array.isArray(firstCheck.reply.contradicting) ||
-            !firstCheck.reply.contradicting.every((entry) =>
-              Number.isInteger(entry),
-            ) ||
-            !validSupported(firstCheck.reply.supported)
-          )
-            throw new Error("invalid draft check");
-          const contradicting = new Set(firstCheck.reply.contradicting);
-          if (items.every((_, entry) => contradicting.has(entry)))
-            throw new Error(
-              "Workers AI drafted no item consistent with the request",
-            );
+          const check = checkedDraft(firstCheck.reply, items, "Workers AI");
           const supported = new Map<number, string>();
           const addSupported = (
             entries: { pair: number; quote: string }[],
@@ -542,7 +499,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 supported.set(pair, quote);
             }
           };
-          addSupported(firstCheck.reply.supported, firstPairs);
+          addSupported(check.supported, firstPairs);
           const remainingPairs = citationPairs
             .map((citation, pair) => ({ ...citation, pair }))
             .filter(
@@ -581,8 +538,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
               throw new Error("invalid draft check");
             addSupported(secondCheck.reply.supported, secondPairs);
           }
-          items = items
-            .map((item, itemIndex) => {
+          items = check.select(
+            items.map((item, itemIndex) => {
               const quotes = Object.fromEntries(
                 citationPairs.flatMap((citation, pair) => {
                   const quote = supported.get(pair);
@@ -592,8 +549,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 }),
               );
               return { ...item, sectionIds: Object.keys(quotes), quotes };
-            })
-            .filter((_, itemIndex) => !contradicting.has(itemIndex));
+            }),
+          );
           return { kind: "submit", items };
         }
         throw new Error("invalid drafting action");

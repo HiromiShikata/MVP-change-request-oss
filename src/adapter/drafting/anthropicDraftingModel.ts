@@ -10,6 +10,7 @@ import type {
   DraftingSearchResult,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
+import { CITATION_CHECK_SYSTEM_PROMPT, checkedDraft } from "./draftingCheck";
 import { categories, proposal, record, string } from "./draftingProposal";
 
 function toolBlock(
@@ -143,29 +144,64 @@ export class AnthropicDraftingModel implements DraftingModel {
         if (submit) {
           const input = record(submit.input);
           if (!Array.isArray(input.items)) throw new Error("invalid draft");
+          const items = input.items.map((item) => {
+            const entry = record(item);
+            if (!Array.isArray(entry.citations))
+              throw new Error("invalid draft");
+            const quotes = Object.fromEntries(
+              entry.citations.flatMap((citation) => {
+                const cited = record(citation);
+                const sectionId = string(cited.sectionId);
+                const quote = string(cited.quote);
+                const body = sectionBodies.get(sectionId);
+                return body !== undefined && isCitableQuote(body, quote)
+                  ? [[sectionId, quote]]
+                  : [];
+              }),
+            );
+            return proposal({
+              ...entry,
+              sectionIds: Object.keys(quotes),
+              quotes,
+            });
+          });
+          if (!items.length) return { kind: "submit", items };
+          const checkResponse = await this.client.messages.create({
+            model: request.model,
+            max_tokens: 4000,
+            system: CITATION_CHECK_SYSTEM_PROMPT,
+            messages: [
+              {
+                role: "user",
+                content: JSON.stringify({
+                  request: `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
+                  entries: items.map((item, entry) => ({
+                    entry,
+                    content: item.content,
+                  })),
+                  sections: [],
+                  citations: [],
+                }),
+              },
+            ],
+          });
+          const checkText = checkResponse.content
+            .filter((block) => block.type === "text")
+            .map((block) => block.text)
+            .join("");
+          let checkReply: Record<string, unknown>;
+          try {
+            const start = checkText.indexOf("{");
+            const end = checkText.lastIndexOf("}");
+            if (start < 0 || end <= start)
+              throw new Error("invalid draft check");
+            checkReply = record(JSON.parse(checkText.slice(start, end + 1)));
+          } catch {
+            throw new Error("invalid draft check");
+          }
           return {
             kind: "submit",
-            items: input.items.map((item) => {
-              const entry = record(item);
-              if (!Array.isArray(entry.citations))
-                throw new Error("invalid draft");
-              const quotes = Object.fromEntries(
-                entry.citations.flatMap((citation) => {
-                  const cited = record(citation);
-                  const sectionId = string(cited.sectionId);
-                  const quote = string(cited.quote);
-                  const body = sectionBodies.get(sectionId);
-                  return body !== undefined && isCitableQuote(body, quote)
-                    ? [[sectionId, quote]]
-                    : [];
-                }),
-              );
-              return proposal({
-                ...entry,
-                sectionIds: Object.keys(quotes),
-                quotes,
-              });
-            }),
+            items: checkedDraft(checkReply, items, "Anthropic").select(items),
           };
         }
         return {
