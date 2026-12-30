@@ -116,11 +116,15 @@ export async function systemUpdate(
   input: { name: string; product: string | null; version: string | null },
 ) {
   const tenant = actorRequirePermission(actor, "customer_management");
+  const system = (
+    await changeRequestRepository(dependencies).systems(tenant.tenantId)
+  ).find((candidate) => candidate.id === id);
+  if (!system) throw new DomainError("not_found", "システムが見つかりません");
   if (
     !(await changeRequestRepository(dependencies).customerAllowed(
       tenant.tenantId,
       actor.id,
-      id,
+      system.customerId,
     ))
   )
     throw new DomainError("not_found", "システムが見つかりません");
