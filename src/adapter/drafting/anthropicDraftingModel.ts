@@ -3,6 +3,7 @@ import type {
   ContentBlock,
   Message,
 } from "@anthropic-ai/sdk/resources/messages/messages";
+import { isCitableQuote } from "../../domain/entity/sectionText";
 import type {
   DraftingModel,
   DraftingRequest,
@@ -34,6 +35,7 @@ export class AnthropicDraftingModel implements DraftingModel {
     });
   }
   startSession(request: DraftingRequest) {
+    const sectionBodies = new Map<string, string>();
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
@@ -47,6 +49,9 @@ export class AnthropicDraftingModel implements DraftingModel {
         if (results.length) {
           if (messages.at(-1)?.role !== "assistant")
             throw new Error("invalid session");
+          for (const result of results)
+            for (const section of result.sections)
+              sectionBodies.set(section.id, section.body);
           messages.push({
             role: "user",
             content: results.map((result) => ({
@@ -91,16 +96,28 @@ export class AnthropicDraftingModel implements DraftingModel {
                         properties: {
                           category: { type: "string", enum: [...categories] },
                           content: { type: "string" },
-                          sectionIds: {
+                          citations: {
                             type: "array",
-                            items: { type: "string" },
+                            items: {
+                              type: "object",
+                              properties: {
+                                sectionId: { type: "string" },
+                                quote: {
+                                  type: "string",
+                                  description:
+                                    "Verbatim quote from the cited section",
+                                },
+                              },
+                              required: ["sectionId", "quote"],
+                              additionalProperties: false,
+                            },
                           },
                           effortDays: { type: ["number", "null"] },
                         },
                         required: [
                           "category",
                           "content",
-                          "sectionIds",
+                          "citations",
                           "effortDays",
                         ],
                         additionalProperties: false,
@@ -128,9 +145,27 @@ export class AnthropicDraftingModel implements DraftingModel {
           if (!Array.isArray(input.items)) throw new Error("invalid draft");
           return {
             kind: "submit",
-            items: input.items.map((item) =>
-              proposal({ ...record(item), quotes: {} }),
-            ),
+            items: input.items.map((item) => {
+              const entry = record(item);
+              if (!Array.isArray(entry.citations))
+                throw new Error("invalid draft");
+              const quotes = Object.fromEntries(
+                entry.citations.flatMap((citation) => {
+                  const cited = record(citation);
+                  const sectionId = string(cited.sectionId);
+                  const quote = string(cited.quote);
+                  const body = sectionBodies.get(sectionId);
+                  return body !== undefined && isCitableQuote(body, quote)
+                    ? [[sectionId, quote]]
+                    : [];
+                }),
+              );
+              return proposal({
+                ...entry,
+                sectionIds: Object.keys(quotes),
+                quotes,
+              });
+            }),
           };
         }
         return {
