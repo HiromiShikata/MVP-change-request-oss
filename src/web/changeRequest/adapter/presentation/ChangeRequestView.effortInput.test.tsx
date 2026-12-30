@@ -22,7 +22,7 @@ Object.defineProperty(globalThis, "navigator", {
   configurable: true,
   value: dom.window.navigator,
 });
-const { act, cleanup, fireEvent, render, screen } = await import(
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import(
   "@testing-library/react"
 );
 const { useState } = await import("react");
@@ -85,11 +85,14 @@ describe("ChangeRequestView effort input", () => {
 
     fireEvent.change(input, { target: { value: "1" } });
     fireEvent.change(input, { target: { value: "12" } });
+    await waitFor(() => expect(saves.length).toBe(1));
     await act(async () => saves[0]?.complete());
+    await waitFor(() => expect(saves.length).toBe(2));
     expect(input.value).toBe("12");
 
     fireEvent.change(input, { target: { value: "12.5" } });
     await act(async () => saves[1]?.complete());
+    await waitFor(() => expect(saves.length).toBe(3));
     expect(input.value).toBe("12.5");
 
     await act(async () => saves[2]?.complete());

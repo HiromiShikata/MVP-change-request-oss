@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -117,6 +117,8 @@ function ItemCard({
   const [effortInput, setEffortInput] = useState(
     item.effortDays === null ? "" : String(item.effortDays),
   );
+  // Saves run one after another in typed order, so the last typed value is saved last.
+  const effortSaves = useRef<Promise<void>>(Promise.resolve());
   const submit = async (action: () => Promise<void>, closeEditor = false) => {
     setPending(true);
     setFailure(null);
@@ -192,11 +194,11 @@ function ItemCard({
             value={effortInput}
             placeholder="未入力"
             onChange={(event) => {
-              setEffortInput(event.target.value);
-              void submit(() =>
-                onItemEffort(
-                  item.id,
-                  event.target.value === "" ? null : Number(event.target.value),
+              const typed = event.target.value;
+              setEffortInput(typed);
+              effortSaves.current = effortSaves.current.then(() =>
+                submit(() =>
+                  onItemEffort(item.id, typed === "" ? null : Number(typed)),
                 ),
               );
             }}
