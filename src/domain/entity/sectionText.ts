@@ -264,9 +264,13 @@ export function sectionTextExcerpt(
 export function isCitableQuote(sectionBody: string, quote: string): boolean {
   const normalize = (text: string) => text.replace(/\s+/gu, " ").trim();
   const normalizedQuote = normalize(quote);
-  return (
-    normalizedQuote.length >= 15 &&
-    !quote.trim().startsWith("#") &&
-    normalize(sectionBody).includes(normalizedQuote)
-  );
+  if (!normalizedQuote || normalizedQuote.startsWith("#")) return false;
+  if (normalizedQuote.length >= 15)
+    return normalize(sectionBody).includes(normalizedQuote);
+  return sectionBody.split(/\r\n|[\r\n]/u).some((line) => {
+    if (normalize(line) === normalizedQuote) return true;
+    return line
+      .split(/(?<=[。！？!?])|(?<=\.)(?=\s|$)/u)
+      .some((sentence) => normalize(sentence) === normalizedQuote);
+  });
 }
