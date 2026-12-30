@@ -65,6 +65,11 @@ export interface CustomerSystemRepository {
     product: string | null,
     version: string | null,
   ): Promise<CustomerSystemSummary | null>;
+  unrestricted(
+    tenantId: string,
+    actorId: string,
+    scopes: CustomerPermissionScope[],
+  ): Promise<boolean>;
   customerAllowed(
     tenantId: string,
     actorId: string,

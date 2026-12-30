@@ -114,15 +114,11 @@ export async function documentCreate(
   if (
     input.customerSystemIds.length === 0 &&
     !actor.isOwner &&
-    !(await (
-      dependencies.customerSystems as typeof dependencies.customerSystems & {
-        unrestricted(
-          tenantId: string,
-          actorId: string,
-          scopes: ["document_management"],
-        ): Promise<boolean>;
-      }
-    ).unrestricted(tenant.tenantId, actor.id, ["document_management"]))
+    !(await dependencies.customerSystems.unrestricted(
+      tenant.tenantId,
+      actor.id,
+      ["document_management"],
+    ))
   )
     throw new DomainError("forbidden", "顧客を指定してください");
   const sha256 = createHash("sha256").update(storageBytes).digest("hex");
