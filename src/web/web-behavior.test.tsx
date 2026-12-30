@@ -1,8 +1,6 @@
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The React scheduler captures setImmediate when it loads. This switch postpones
-// the scheduler's next macrotask in one check only; 0 keeps the original behavior.
 const scheduledCallbackDelay = vi.hoisted(() => {
   const state = { delayMs: 0 };
   const originalSetImmediate = globalThis.setImmediate;
