@@ -34,10 +34,10 @@ const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
   "Reply with exactly one JSON object and nothing else.",
   'To search the document sections, reply {"action":"search","queries":["keyword", ...]} with at most 8 short keywords.',
-  'To submit the draft, reply {"action":"submit","requirement":[entry, ...],"affected_scope":[entry, ...],"test_viewpoint":[entry, ...],"estimate":[entry, ...]} where an entry is {"content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}.',
+  'To submit the draft, reply {"action":"submit","items":[{"category":"requirement|affected_scope|test_viewpoint|estimate","content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}]}.',
   "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
   "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
-  "Cite a section id only when the text of that section describes the subject of the entry, at most two per entry. Use an empty sectionIds array when no section does.",
+  "Cite a section id only when the text of that section describes the subject of the entry. Use an empty sectionIds array when no section does.",
   "The request states what to change; document sections only describe the existing system and past changes. Never draft an entry that does what the request forbids or reports as the failure, even when a section describes it.",
   "Search with short words likely to appear in the documents, including product terms in English and Japanese, not source code identifiers.",
   "Search at most three times, then submit the draft.",
@@ -79,26 +79,9 @@ function modelInput(
 }
 
 function draftingSchema(forceSubmit: boolean) {
-  const entry = {
-    type: "object",
-    required: ["content", "sectionIds", "effortDays"],
-    properties: {
-      content: { type: "string" },
-      sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
-      effortDays: { type: ["number", "null"] },
-    },
-  };
   return {
     type: "object",
-    required: forceSubmit
-      ? [
-          "action",
-          "requirement",
-          "affected_scope",
-          "test_viewpoint",
-          "estimate",
-        ]
-      : ["action"],
+    required: forceSubmit ? ["action", "items"] : ["action"],
     properties: {
       action: {
         type: "string",
@@ -109,10 +92,26 @@ function draftingSchema(forceSubmit: boolean) {
         items: { type: "string" },
         maxItems: 8,
       },
-      requirement: { type: "array", items: entry },
-      affected_scope: { type: "array", items: entry },
-      test_viewpoint: { type: "array", items: entry },
-      estimate: { type: "array", items: entry },
+      items: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["category", "content", "sectionIds", "effortDays"],
+          properties: {
+            category: {
+              enum: [
+                "requirement",
+                "affected_scope",
+                "test_viewpoint",
+                "estimate",
+              ],
+            },
+            content: { type: "string" },
+            sectionIds: { type: "array", items: { type: "string" } },
+            effortDays: { type: ["number", "null"] },
+          },
+        },
+      },
     },
   };
 }
@@ -345,28 +344,10 @@ export class WorkersAiDraftingModel implements DraftingModel {
           return { text, reply };
         };
         const itemsForSubmit = (reply: Record<string, unknown>) => {
-          const categoryEntries = [
-            ["requirement", reply.requirement],
-            ["affected_scope", reply.affected_scope],
-            ["test_viewpoint", reply.test_viewpoint],
-            ["estimate", reply.estimate],
-          ] as const;
-          return categoryEntries.flatMap(([category, entries]) => {
-            if (entries === undefined) return [];
-            if (!Array.isArray(entries)) throw new Error("invalid submit");
-            return entries.map((entry) => {
-              const entryRecord = record(entry);
-              const sectionIds = entryRecord.sectionIds;
-              return proposal({
-                ...entryRecord,
-                sectionIds: Array.isArray(sectionIds)
-                  ? sectionIds.slice(0, 2)
-                  : sectionIds,
-                category,
-                quotes: {},
-              });
-            });
-          });
+          if (!Array.isArray(reply.items)) throw new Error("invalid submit");
+          return reply.items.map((entry) =>
+            proposal({ ...record(entry), quotes: {} }),
+          );
         };
         const hasNonJapaneseRequirement = (
           items: ReturnType<typeof itemsForSubmit>,

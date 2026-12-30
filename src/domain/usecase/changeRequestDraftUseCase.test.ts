@@ -381,16 +381,15 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             : {
                 response: JSON.stringify({
                   action: "submit",
-                  requirement: [
+                  items: [
                     {
+                      category: "requirement",
                       content: completeContent,
                       sectionIds: [],
+                      quotes: {},
                       effortDays: null,
                     },
                   ],
-                  affected_scope: [],
-                  test_viewpoint: [],
-                  estimate: [],
                 }),
               }),
         }),
@@ -441,7 +440,7 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       {
         run: async () => ({
           response:
-            '{"action":"submit","requirement":[{"content":"未完了","sectionIds":[],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}',
+            '{"action":"submit","items":[{"category":"requirement","content":"未完了","sectionIds":[],"quotes":{},"effortDays":null}]}',
           choices: [{ finish_reason: "length" }],
         }),
       },
@@ -494,51 +493,78 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             return {
               response: JSON.stringify({
                 action: "submit",
-                requirement: [
+                items: [
                   {
+                    category: "requirement",
                     content: "要件一",
                     sectionIds: ["evidence-a-section", "evidence-b-section"],
+                    quotes: {
+                      "evidence-a-section": "keyword supporting sentence",
+                      "evidence-b-section": "keyword supporting sentence",
+                    },
                     effortDays: null,
                   },
                   {
+                    category: "requirement",
                     content: "要件二",
                     sectionIds: ["evidence-b-section"],
+                    quotes: {
+                      "evidence-b-section": "keyword supporting sentence",
+                    },
                     effortDays: null,
                   },
-                ],
-                affected_scope: [
                   {
+                    category: "affected_scope",
                     content: "範囲一",
                     sectionIds: ["evidence-c-section"],
+                    quotes: {
+                      "evidence-c-section": "keyword supporting sentence",
+                    },
                     effortDays: null,
                   },
                   {
+                    category: "affected_scope",
                     content: "範囲二",
                     sectionIds: ["evidence-d-section"],
+                    quotes: {
+                      "evidence-d-section": "keyword supporting sentence",
+                    },
                     effortDays: null,
                   },
-                ],
-                test_viewpoint: [
                   {
+                    category: "test_viewpoint",
                     content: "確認一",
                     sectionIds: ["evidence-a-section"],
+                    quotes: {
+                      "evidence-a-section": "keyword supporting sentence",
+                    },
                     effortDays: null,
                   },
                   {
+                    category: "test_viewpoint",
                     content: "確認二",
                     sectionIds: ["evidence-c-section"],
+                    quotes: {
+                      "evidence-c-section": "keyword supporting sentence",
+                    },
                     effortDays: null,
                   },
-                ],
-                estimate: [
                   {
+                    category: "estimate",
                     content: "見積一",
                     sectionIds: ["evidence-b-section"],
+                    quotes: {
+                      "evidence-b-section": "keyword supporting sentence",
+                    },
                     effortDays: 2,
                   },
                   {
+                    category: "estimate",
                     content: "見積二",
                     sectionIds: ["evidence-d-section"],
+                    quotes: {
+                      "evidence-d-section": "keyword supporting sentence",
+                    },
                     effortDays: 3,
                   },
                 ],
@@ -592,63 +618,6 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       [],
       [],
     ]);
-  });
-
-  it("stores every submitted requirement item in order and uses distinct-item instructions", async () => {
-    await seedRequest("request-a", "system-a");
-    const calls: { input: unknown }[] = [];
-    const model = new WorkersAiDraftingModel(
-      {
-        run: async (_model, input) => {
-          calls.push({ input });
-          const messages = input as {
-            messages: { role: string; content: string }[];
-          };
-          if (
-            messages.messages[0]?.content.includes("You check drafted entries")
-          )
-            return { response: '{"contradicting":[],"supported":[]}' };
-          return {
-            response: JSON.stringify({
-              action: "submit",
-              requirement: [
-                { content: "要件一", sectionIds: [], effortDays: null },
-                { content: "要件二", sectionIds: [], effortDays: null },
-                { content: "要件三", sectionIds: [], effortDays: null },
-              ],
-              affected_scope: [],
-              test_viewpoint: [],
-              estimate: [],
-            }),
-          };
-        },
-      },
-      "model-a",
-    );
-    await changeRequestDraftRun(dependencies(model), {
-      tenantId: "tenant-a",
-      changeRequestId: "request-a",
-    });
-
-    const stored = await harness.env.DB.prepare(
-      "SELECT category,content FROM change_request_items WHERE change_request_id=? ORDER BY position",
-    )
-      .bind("request-a")
-      .all<{ category: string; content: string }>();
-    expect(stored.results).toEqual([
-      { category: "requirement", content: "要件一" },
-      { category: "requirement", content: "要件二" },
-      { category: "requirement", content: "要件三" },
-    ]);
-    const firstCall = calls[0];
-    if (!firstCall) throw new Error("Workers AI was not called");
-    const systemPrompt = (
-      firstCall.input as { messages: { role: string; content: string }[] }
-    ).messages[0]?.content;
-    expect(systemPrompt).toContain("one requirement entry for every goal");
-    expect(systemPrompt).toContain("affected_scope");
-    expect(systemPrompt).toContain("test viewpoint");
-    expect(systemPrompt).toContain("estimate");
   });
 
   it.each([

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { sectionTextExcerpt } from "../../../../domain/entity/sectionText";
 import { AppLink } from "../../../shared/adapter/presentation/AppLink";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
 
@@ -19,7 +18,7 @@ export function DocumentSectionCitation({
   section: DocumentSectionCitationSection;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const excerpt = section.quote || sectionTextExcerpt(section.body, 200);
+  const excerpt = section.quote || section.body.slice(0, 200);
   const hasOverflow = excerpt.length < section.body.length;
   const body = expanded ? section.body : excerpt;
 

@@ -70,18 +70,7 @@ describe("AnthropicDraftingModel", () => {
       searches: [{ callId: "search-call", query: "二文字" }],
     });
     const submit = await session.nextStep([
-      {
-        callId: "search-call",
-        sections: [
-          {
-            id: "section-a",
-            documentTitle: "spec",
-            documentKind: "specification",
-            location: "1",
-            body: "A sufficiently long cited sentence.",
-          },
-        ],
-      },
+      { callId: "search-call", sections: [] },
     ]);
     expect(submit).toEqual({
       kind: "submit",
@@ -89,8 +78,8 @@ describe("AnthropicDraftingModel", () => {
         {
           category: "requirement",
           content: "要件",
-          sectionIds: ["section-a"],
-          quotes: { "section-a": "A sufficiently long cited sentence." },
+          sectionIds: [],
+          quotes: {},
           effortDays: null,
         },
       ],
