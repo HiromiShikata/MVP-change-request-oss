@@ -216,9 +216,16 @@ describe("customer, document, and change request contract", {
     });
     expect(edit.status).toBe(404);
 
-    const forbiddenCreate = await harness.request("/api/customers", {
+    const permittedCreate = await harness.request("/api/customers", {
       method: "POST",
       headers: { cookie: limitedCookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Permitted" }),
+    });
+    expect(permittedCreate.status).toBe(201);
+
+    const forbiddenCreate = await harness.request("/api/customers", {
+      method: "POST",
+      headers: { cookie: roleFormCookie, "content-type": "application/json" },
       body: JSON.stringify({ name: "Forbidden" }),
     });
     expect(forbiddenCreate.status).toBe(403);

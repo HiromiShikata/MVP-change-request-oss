@@ -324,6 +324,11 @@ export async function changeRequestList(
       ).filter((item): item is (typeof all)[number] => item !== null);
   return { items };
 }
+function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
 export async function changeRequestCreate(
   dependencies: Dependencies,
   actor: Actor,
@@ -331,7 +336,7 @@ export async function changeRequestCreate(
 ) {
   const tenant = tenantFor(actor, ["change_request_intake"]);
   if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.receivedOn) ||
+    !isCalendarDate(input.receivedOn) ||
     !input.title.trim() ||
     !input.body.trim()
   )

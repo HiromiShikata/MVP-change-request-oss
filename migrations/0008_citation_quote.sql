@@ -1,1 +1,1 @@
-ALTER TABLE change_request_item_document_sections ADD COLUMN quote TEXT NOT NULL DEFAULT '';
+CREATE TABLE change_request_item_section_quotes (change_request_item_id TEXT NOT NULL REFERENCES change_request_items(id) ON DELETE CASCADE, document_section_id TEXT NOT NULL REFERENCES document_sections(id) ON DELETE CASCADE, quote TEXT NOT NULL, PRIMARY KEY(change_request_item_id, document_section_id));

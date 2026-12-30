@@ -8,6 +8,11 @@ import type { Dependencies } from "./dependencies";
 
 const repository = (dependencies: Dependencies): DocumentRepository =>
   dependencies.documents;
+const DOCUMENT_KINDS: readonly DocumentKind[] = [
+  "specification",
+  "change_record",
+  "public_notice",
+];
 function decode(bytes: Uint8Array): string {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     return new TextDecoder("utf-8").decode(bytes.slice(3));
@@ -96,6 +101,8 @@ export async function documentCreate(
   },
 ) {
   const tenant = actorRequirePermission(actor, "document_management");
+  if (!DOCUMENT_KINDS.includes(input.kind))
+    throw new DomainError("invalid", "資料の種類を指定してください");
   const storageBytes = new Uint8Array(input.bytes);
   if (input.sourceUrl && !/^https?:\/\//i.test(input.sourceUrl))
     throw new DomainError("invalid", "出典 URL が不正です");

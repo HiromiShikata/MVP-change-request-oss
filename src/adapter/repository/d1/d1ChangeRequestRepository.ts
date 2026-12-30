@@ -364,7 +364,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       item.sections = (
         await this.database
           .prepare(
-            "SELECT s.id,s.document_id documentId,d.title documentTitle,d.source_url sourceUrl,s.location,s.body,COALESCE(x.quote, '') quote FROM change_request_item_document_sections x JOIN document_sections s ON s.id=x.document_section_id JOIN documents d ON d.id=s.document_id WHERE x.change_request_item_id=?",
+            "SELECT s.id,s.document_id documentId,d.title documentTitle,d.source_url sourceUrl,s.location,s.body,COALESCE(q.quote, '') quote FROM change_request_item_document_sections x LEFT JOIN change_request_item_section_quotes q ON q.change_request_item_id=x.change_request_item_id AND q.document_section_id=x.document_section_id JOIN document_sections s ON s.id=x.document_section_id JOIN documents d ON d.id=s.document_id WHERE x.change_request_item_id=?",
           )
           .bind(item.id)
           .all<any>()
@@ -395,6 +395,12 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   async changeRequestReplaceItems(tenantId: string, id: string, items: any[]) {
     await this.database
       .prepare(
+        "DELETE FROM change_request_item_section_quotes WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE tenant_id=? AND change_request_id=?)",
+      )
+      .bind(tenantId, id)
+      .run();
+    await this.database
+      .prepare(
         "DELETE FROM change_request_item_document_sections WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE tenant_id=? AND change_request_id=?)",
       )
       .bind(tenantId, id)
@@ -420,18 +426,25 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
           item.effortDays,
         )
         .run();
-      for (const sectionId of item.sectionIds)
-        await this.database
-          .prepare(
-            "INSERT INTO change_request_item_document_sections (id,change_request_item_id,document_section_id,quote) VALUES(?,?,?,?)",
-          )
-          .bind(
-            crypto.randomUUID(),
-            itemId,
-            sectionId,
-            item.quotes?.[sectionId] ?? "",
-          )
-          .run();
+      for (const sectionId of item.sectionIds) {
+        const statements = [
+          this.database
+            .prepare(
+              "INSERT INTO change_request_item_document_sections VALUES(?,?,?)",
+            )
+            .bind(crypto.randomUUID(), itemId, sectionId),
+        ];
+        const quote = item.quotes?.[sectionId];
+        if (quote)
+          statements.push(
+            this.database
+              .prepare(
+                "INSERT INTO change_request_item_section_quotes VALUES(?,?,?)",
+              )
+              .bind(itemId, sectionId, quote),
+          );
+        await this.database.batch(statements);
+      }
     }
   }
   async changeRequestAddHistory(

@@ -24,7 +24,7 @@ export const WORKERS_AI_DRAFTING_MODEL =
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_MODEL_CALLS_PER_DRAFT = 7;
-const MAX_REQUEST_CHARACTERS = 11500;
+const MAX_INITIAL_REQUEST_CHARACTERS = 6000;
 const MAX_CHECK_PROMPT_CHARACTERS = 18000;
 const MAX_CONTEXT_CHARACTERS = 16000;
 const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
@@ -131,7 +131,10 @@ export class WorkersAiDraftingModel implements DraftingModel {
     const requestPrefix = `依頼タイトル: ${request.title}\n本文: `;
     const requestSuffix = `\nシステム: ${request.systemLabel ?? "未指定"}`;
     const completeRequest = `${requestPrefix}${request.body}${requestSuffix}`;
-    const initialRequest = completeRequest;
+    const initialRequest = truncate(
+      completeRequest,
+      MAX_INITIAL_REQUEST_CHARACTERS,
+    );
     const assistantHistory: string[] = [];
     const knownSections = new Map<
       string,
@@ -151,8 +154,6 @@ export class WorkersAiDraftingModel implements DraftingModel {
       nextStep: async (
         results: DraftingSearchResult[],
       ): Promise<DraftingStep> => {
-        if (initialRequest.length > MAX_REQUEST_CHARACTERS)
-          throw new Error("Workers AI request is too long to draft");
         const currentTurnIds: string[] = [];
         for (const result of results) {
           for (const section of result.sections) {

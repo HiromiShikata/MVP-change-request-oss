@@ -178,45 +178,24 @@ describe("WorkersAiDraftingModel", () => {
     ).toBeLessThanOrEqual(21000);
   });
 
-  it("accepts a request whose composed first user message is exactly 11500 characters", async () => {
-    const prefix = `依頼タイトル: ${request.title}\n本文: `;
-    const suffix = `\nシステム: ${request.systemLabel}`;
-    const body = "x".repeat(11500 - prefix.length - suffix.length);
+  it("truncates the initial request to 6000 characters", async () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',
     ]);
-
+    const body = "x".repeat(12000);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
       ...request,
       body,
     });
-    await expect(session.nextStep([])).resolves.toMatchObject({
-      kind: "search",
-    });
-    const draftingCall = calls[0];
-    if (!draftingCall) throw new Error("missing drafting call");
-    expect(
-      (draftingCall.input as { messages: { role: string; content: string }[] })
-        .messages[1],
-    ).toEqual({ role: "user", content: `${prefix}${body}${suffix}` });
-  });
-
-  it("rejects a request whose composed first user message exceeds 11500 characters", async () => {
-    const prefix = `依頼タイトル: ${request.title}\n本文: `;
-    const suffix = `\nシステム: ${request.systemLabel}`;
-    const body = "x".repeat(11501 - prefix.length - suffix.length);
-    const { ai, calls } = scriptedAi([
-      '{"action":"search","queries":["宛名"]}',
-    ]);
-
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
-      ...request,
-      body,
-    });
-    await expect(session.nextStep([])).rejects.toThrow(
-      "Workers AI request is too long to draft",
+    await session.nextStep([]);
+    const messages = (calls[0].input as { messages: { content: string }[] })
+      .messages;
+    expect(messages[1].content).toBe(
+      `依頼タイトル: ${request.title}\n本文: ${body}\nシステム: ${request.systemLabel}`.slice(
+        0,
+        6000,
+      ),
     );
-    expect(calls).toHaveLength(0);
   });
 
   it("rejects replies cut off at the output limit in every reply shape", async () => {
@@ -1282,7 +1261,7 @@ describe("WorkersAiDraftingModel", () => {
     const checkMessages = (
       checkCall.input as { messages: { content: string }[] }
     ).messages;
-    expect(draftingMessages[1]?.content.length).toBeLessThanOrEqual(11500);
+    expect(draftingMessages[1]?.content.length).toBeLessThanOrEqual(6000);
     expect(checkMessages[1]?.content.length).toBeLessThanOrEqual(18000);
     expect(
       draftingMessages.reduce(

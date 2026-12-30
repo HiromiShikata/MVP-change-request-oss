@@ -41,6 +41,70 @@ describe("D1 change request section search", { timeout: 60000 }, () => {
     await harness.close();
   });
 
+  it("accepts the previous Worker's positional citation insert", async () => {
+    const db = harness.env.DB;
+    await db
+      .prepare("INSERT INTO change_requests VALUES(?,?,?,?,?,?,?,?,?)")
+      .bind(
+        "request-a",
+        tenantId,
+        null,
+        null,
+        "Title",
+        "Body",
+        "2026-12-26",
+        "received",
+        "2026-12-26T00:00:00.000Z",
+      )
+      .run();
+    await db
+      .prepare("INSERT INTO change_request_items VALUES(?,?,?,?,?,?,?,?)")
+      .bind(
+        "item-a",
+        tenantId,
+        "request-a",
+        0,
+        "requirement",
+        "Content",
+        "unreviewed",
+        null,
+      )
+      .run();
+    await db
+      .prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .bind(
+        "document-a",
+        tenantId,
+        "Document",
+        "specification",
+        null,
+        "hash",
+        "succeeded",
+        null,
+        "document.md",
+        "2026-12-26T00:00:00.000Z",
+      )
+      .run();
+    await db
+      .prepare("INSERT INTO document_sections VALUES(?,?,?,?,?,?)")
+      .bind("section-a", tenantId, "document-a", 0, "1", "Body")
+      .run();
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO change_request_item_document_sections VALUES(?,?,?)",
+        )
+        .bind("citation-a", "item-a", "section-a")
+        .run(),
+    ).resolves.toMatchObject({ success: true });
+    const result = await repository.changeRequestGet(
+      tenantId,
+      "actor-a",
+      "request-a",
+    );
+    expect(result?.items[0].sections[0].quote).toBe("");
+  });
+
   it("keeps blank and short queries on their current behavior", async () => {
     await harness.env.DB.prepare(
       "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
