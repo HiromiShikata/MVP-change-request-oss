@@ -237,9 +237,39 @@ describe("isCitableQuote", () => {
       expected: false,
     },
     {
-      name: "fourteen characters",
-      body: "12345678901234",
+      name: "fourteen characters inside a sentence",
+      body: "Before 12345678901234 after.",
       quote: "12345678901234",
+      expected: false,
+    },
+    {
+      name: "short Japanese sentence",
+      body: "導入は2週間です。",
+      quote: "導入は2週間です。",
+      expected: true,
+    },
+    {
+      name: "short English sentence",
+      body: "Setup takes two weeks. Support is extra.",
+      quote: "Setup takes two weeks.",
+      expected: true,
+    },
+    {
+      name: "short bullet line",
+      body: "- 導入は2週間です\n- 保守は別途です",
+      quote: "- 導入は2週間です",
+      expected: true,
+    },
+    {
+      name: "word inside a sentence",
+      body: "導入は2週間です。",
+      quote: "導入",
+      expected: false,
+    },
+    {
+      name: "heading text without its marker",
+      body: "## 変更履歴\n本文です。",
+      quote: "変更履歴",
       expected: false,
     },
     {
