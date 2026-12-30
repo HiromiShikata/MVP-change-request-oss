@@ -110,7 +110,6 @@ describe("WorkersAiDraftingModel", () => {
                 sectionIds: {
                   type: string;
                   items: { type: string };
-                  maxItems: number;
                 };
                 effortDays: { type: string[] };
               };
@@ -137,10 +136,56 @@ describe("WorkersAiDraftingModel", () => {
         type: "object",
         properties: {
           content: { type: "string" },
-          sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
+          sectionIds: { type: "array", items: { type: "string" } },
           effortDays: { type: ["number", "null"] },
         },
       },
+    });
+    expect(
+      responseFormat.json_schema.properties.requirement.items.properties
+        .sectionIds,
+    ).toEqual({
+      type: "array",
+      items: { type: "string" },
+    });
+  });
+
+  it("keeps more than two supported citations on a categorized item", async () => {
+    const quote = "A complete supported sentence appears here.";
+    const sectionIds = ["s1", "s2", "s3"];
+    const { ai } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [{ content: "要件", sectionIds, effortDays: null }],
+      }),
+      JSON.stringify({
+        contradicting: [],
+        supported: sectionIds.map((_, pair) => ({ pair, quote })),
+      }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+    );
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: sectionIds.map((id) => ({
+            id,
+            documentTitle: "仕様書",
+            documentKind: "specification",
+            location: id,
+            body: quote,
+          })),
+        },
+      ]),
+    ).resolves.toMatchObject({
+      items: [
+        {
+          sectionIds,
+          quotes: Object.fromEntries(sectionIds.map((id) => [id, quote])),
+        },
+      ],
     });
   });
 

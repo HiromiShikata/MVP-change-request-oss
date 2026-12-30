@@ -84,7 +84,7 @@ function draftingSchema(forceSubmit: boolean) {
     required: ["content", "sectionIds", "effortDays"],
     properties: {
       content: { type: "string" },
-      sectionIds: { type: "array", items: { type: "string" }, maxItems: 2 },
+      sectionIds: { type: "array", items: { type: "string" } },
       effortDays: { type: ["number", "null"] },
     },
   };
@@ -364,12 +364,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
             if (!Array.isArray(entries)) throw new Error("invalid submit");
             return entries.map((entry) => {
               const entryRecord = record(entry);
-              const sectionIds = entryRecord.sectionIds;
               return proposal({
                 ...entryRecord,
-                sectionIds: Array.isArray(sectionIds)
-                  ? sectionIds.slice(0, 2)
-                  : sectionIds,
                 category,
                 quotes: {},
               });
