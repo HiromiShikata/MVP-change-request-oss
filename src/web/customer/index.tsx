@@ -180,7 +180,10 @@ export function App({ actor }: { actor: Actor }) {
   const content = (
     <>
       <PageHeading title={isNew ? "顧客の追加" : id ? "顧客の編集" : "顧客"}>
-        {!id && !isNew && actorCanAccess(actor, "customer_management") ? (
+        {!id &&
+        !isNew &&
+        actor.isOwner &&
+        actorCanAccess(actor, "customer_management") ? (
           <AppLink
             href="/customers/new"
             className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"

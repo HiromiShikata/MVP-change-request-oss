@@ -80,4 +80,40 @@ describe("customer create screen permission", () => {
     expect(screen.getByText("権限がありません").tagName).toBe("P");
     expect(container.querySelector("form")).toBeNull();
   });
+
+  it("hides the add button and create form from a non-owner with the role", () => {
+    const actor = {
+      ...noRoleActor,
+      isOwner: false,
+      permissions: ["customer_management"],
+    };
+
+    window.history.pushState(null, "", "/customers");
+    render(<App actor={actor} />);
+
+    expect(screen.queryByText("顧客を追加")).toBeNull();
+
+    cleanup();
+    window.history.pushState(null, "", "/customers/new");
+    const { container } = render(<App actor={actor} />);
+
+    expect(screen.getByText("権限がありません").tagName).toBe("P");
+    expect(container.querySelector("form")).toBeNull();
+  });
+
+  it("shows the add button to an owner with the role", () => {
+    window.history.pushState(null, "", "/customers");
+
+    render(
+      <App
+        actor={{
+          ...noRoleActor,
+          isOwner: true,
+          permissions: ["customer_management"],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("顧客を追加")).not.toBeNull();
+  });
 });
