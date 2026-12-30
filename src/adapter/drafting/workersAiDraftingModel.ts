@@ -1,3 +1,4 @@
+import { isCitableQuote } from "../../domain/entity/sectionText";
 import type {
   DraftingModel,
   DraftingRequest,
@@ -24,7 +25,7 @@ const MAX_SECTION_BODY_CHARACTERS = 2000;
 const CITATION_CHECK_SYSTEM_PROMPT = [
   "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
   "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped, even as one of several alternatives. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-  "supported lists the pair numbers whose cited section itself says what the entry says. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
+  "supported lists objects with pair and quote for pairs whose cited section itself says what the entry says. Copy the sentence of the section that states the entry character for character as quote; an entry you cannot quote is not supported. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
 ].join("\n");
 
 const systemPrompt = [
@@ -48,12 +49,36 @@ function jsonObjectOf(text: string): unknown {
   return JSON.parse(text.slice(start, end + 1));
 }
 
+const supportedSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["pair", "quote"],
+    properties: { pair: { type: "integer" }, quote: { type: "string" } },
+  },
+};
+
+function validSupported(
+  value: unknown,
+): value is { pair: number; quote: string }[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        Number.isInteger(entry.pair) &&
+        typeof entry.quote === "string",
+    )
+  );
+}
+
 const checkSchema = {
   type: "object",
   required: ["contradicting", "supported"],
   properties: {
     contradicting: { type: "array", items: { type: "integer" } },
-    supported: { type: "array", items: { type: "integer" } },
+    supported: supportedSchema,
   },
 };
 
@@ -369,6 +394,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
                   ? sectionIds.slice(0, 2)
                   : sectionIds,
                 category,
+                quotes: {},
               });
             });
           });
@@ -492,8 +518,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
             !firstCheck.reply.contradicting.every((entry) =>
               Number.isInteger(entry),
             ) ||
-            !Array.isArray(firstCheck.reply.supported) ||
-            !firstCheck.reply.supported.every((pair) => Number.isInteger(pair))
+            !validSupported(firstCheck.reply.supported)
           )
             throw new Error("invalid draft check");
           const contradicting = new Set(firstCheck.reply.contradicting);
@@ -501,7 +526,23 @@ export class WorkersAiDraftingModel implements DraftingModel {
             throw new Error(
               "Workers AI drafted no item consistent with the request",
             );
-          const supported = new Set(firstCheck.reply.supported);
+          const supported = new Map<number, string>();
+          const addSupported = (
+            entries: { pair: number; quote: string }[],
+            checkedPairs: { pair: number }[],
+          ) => {
+            for (const { pair, quote } of entries) {
+              const citation = citationPairs[pair];
+              const section = citation && knownSections.get(citation.sectionId);
+              if (
+                checkedPairs.some((checked) => checked.pair === pair) &&
+                section &&
+                isCitableQuote(section.section.body, quote)
+              )
+                supported.set(pair, quote);
+            }
+          };
+          addSupported(firstCheck.reply.supported, firstPairs);
           const remainingPairs = citationPairs
             .map((citation, pair) => ({ ...citation, pair }))
             .filter(
@@ -530,36 +571,28 @@ export class WorkersAiDraftingModel implements DraftingModel {
                   type: "object",
                   required: ["supported"],
                   properties: {
-                    supported: { type: "array", items: { type: "integer" } },
+                    supported: supportedSchema,
                   },
                 },
                 "medium",
               ),
             });
-            if (
-              !Array.isArray(secondCheck.reply.supported) ||
-              !secondCheck.reply.supported.every((pair) =>
-                Number.isInteger(pair),
-              )
-            )
+            if (!validSupported(secondCheck.reply.supported))
               throw new Error("invalid draft check");
-            for (const pair of secondCheck.reply.supported) supported.add(pair);
+            addSupported(secondCheck.reply.supported, secondPairs);
           }
           items = items
-            .map((item, itemIndex) => ({
-              ...item,
-              sectionIds: item.sectionIds.filter((sectionId) => {
-                const citation = citationPairs.find(
-                  (candidate) =>
-                    candidate.itemIndex === itemIndex &&
-                    candidate.sectionId === sectionId,
-                );
-                return (
-                  citation !== undefined &&
-                  supported.has(citationPairs.indexOf(citation))
-                );
-              }),
-            }))
+            .map((item, itemIndex) => {
+              const quotes = Object.fromEntries(
+                citationPairs.flatMap((citation, pair) => {
+                  const quote = supported.get(pair);
+                  return citation.itemIndex === itemIndex && quote !== undefined
+                    ? [[citation.sectionId, quote]]
+                    : [];
+                }),
+              );
+              return { ...item, sectionIds: Object.keys(quotes), quotes };
+            })
             .filter((_, itemIndex) => !contradicting.has(itemIndex));
           return { kind: "submit", items };
         }

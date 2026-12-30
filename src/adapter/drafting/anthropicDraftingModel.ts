@@ -126,7 +126,12 @@ export class AnthropicDraftingModel implements DraftingModel {
         if (submit) {
           const input = record(submit.input);
           if (!Array.isArray(input.items)) throw new Error("invalid draft");
-          return { kind: "submit", items: input.items.map(proposal) };
+          return {
+            kind: "submit",
+            items: input.items.map((item) =>
+              proposal({ ...record(item), quotes: {} }),
+            ),
+          };
         }
         return {
           kind: "search",

@@ -9,6 +9,7 @@ export type DocumentSectionCitationSection = {
   documentTitle: string;
   location: string;
   body: string;
+  quote: string;
   sourceUrl: string | null;
 };
 
@@ -18,7 +19,7 @@ export function DocumentSectionCitation({
   section: DocumentSectionCitationSection;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const excerpt = sectionTextExcerpt(section.body, 200);
+  const excerpt = section.quote || sectionTextExcerpt(section.body, 200);
   const hasOverflow = excerpt.length < section.body.length;
   const body = expanded ? section.body : excerpt;
 

@@ -442,7 +442,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       item.sections = (
         await this.database
           .prepare(
-            "SELECT s.id,s.document_id documentId,d.title documentTitle,d.source_url sourceUrl,s.location,s.body FROM change_request_item_document_sections x JOIN document_sections s ON s.id=x.document_section_id JOIN documents d ON d.id=s.document_id WHERE x.change_request_item_id=?",
+            "SELECT s.id,s.document_id documentId,d.title documentTitle,d.source_url sourceUrl,s.location,s.body,COALESCE(x.quote, '') quote FROM change_request_item_document_sections x JOIN document_sections s ON s.id=x.document_section_id JOIN documents d ON d.id=s.document_id WHERE x.change_request_item_id=?",
           )
           .bind(item.id)
           .all<any>()
@@ -501,9 +501,14 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       for (const sectionId of item.sectionIds)
         await this.database
           .prepare(
-            "INSERT INTO change_request_item_document_sections VALUES(?,?,?)",
+            "INSERT INTO change_request_item_document_sections (id,change_request_item_id,document_section_id,quote) VALUES(?,?,?,?)",
           )
-          .bind(crypto.randomUUID(), itemId, sectionId)
+          .bind(
+            crypto.randomUUID(),
+            itemId,
+            sectionId,
+            item.quotes?.[sectionId] ?? "",
+          )
           .run();
     }
   }

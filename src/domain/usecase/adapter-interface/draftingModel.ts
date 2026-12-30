@@ -22,6 +22,7 @@ export type DraftingItemProposal = {
   category: ChangeRequestItemCategory;
   content: string;
   sectionIds: string[];
+  quotes: Record<string, string>;
   effortDays: number | null;
 };
 export type DraftingStep =

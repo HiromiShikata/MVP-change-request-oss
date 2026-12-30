@@ -75,6 +75,7 @@ export type ChangeRequestItemInput = {
   category: ChangeRequestItemCategory;
   content: string;
   sectionIds: string[];
+  quotes: Record<string, string>;
   effortDays: number | null;
 };
 export interface ChangeRequestRepository {

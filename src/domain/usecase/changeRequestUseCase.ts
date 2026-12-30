@@ -724,7 +724,22 @@ export async function changeRequestDraftRun(
       input.changeRequestId,
       submitted.map((item) => ({
         ...item,
-        sectionIds: item.sectionIds.filter((id) => returned.has(id)),
+        sectionIds: item.sectionIds.filter(
+          (id) =>
+            returned.has(id) &&
+            typeof item.quotes?.[id] === "string" &&
+            item.quotes[id].trim().length > 0,
+        ),
+        quotes: Object.fromEntries(
+          item.sectionIds
+            .filter(
+              (id) =>
+                returned.has(id) &&
+                typeof item.quotes?.[id] === "string" &&
+                item.quotes[id].trim().length > 0,
+            )
+            .map((id) => [id, item.quotes[id] ?? ""]),
+        ),
         effortDays:
           item.category === "estimate" &&
           item.sectionIds.some((id) =>
