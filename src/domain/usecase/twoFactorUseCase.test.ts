@@ -537,6 +537,13 @@ describe("sessionCompleteTwoFactor", () => {
     ).length;
     const auditRowsBefore = harness.auditLogs.rows.length;
     yieldAfterCredentialReads(harness, 2);
+    const appendAuditLog = harness.auditLogs.append.bind(harness.auditLogs);
+    harness.auditLogs.append = async (log) => {
+      if (log.outcome === "succeeded") {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await appendAuditLog(log);
+    };
 
     const results = await Promise.allSettled([
       sessionCompleteTwoFactor(harness.dependencies, challenge, {
