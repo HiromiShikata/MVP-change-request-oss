@@ -370,38 +370,31 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     const searchTerms = text.trim()
       ? [...new Set(text.trim().split(/\s+/))]
       : [""];
-    const searchConditions = searchTerms
-      .map(() => "s.body LIKE ? ESCAPE '\\'")
-      .join(" OR ");
-    const termFlags = searchTerms
-      .map(
-        (_, index) =>
-          `CASE WHEN s.body LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END AS term${index}`,
-      )
-      .join(",");
-    const frequencies = searchTerms
-      .map((_, index) => `SUM(term${index}) OVER () AS frequency${index}`)
-      .join(",");
-    const rarity = searchTerms
-      .map(
-        (_, index) =>
-          `CASE WHEN term${index} = 1 THEN 1.0 / frequency${index} ELSE 0 END`,
-      )
-      .join(" + ");
+    const patterns = searchTerms.map(
+      (term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`,
+    );
     const rows = await this.database
       .prepare(
-        `WITH matched AS (SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body,s.position,${termFlags} FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND (${searchConditions}) AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?)))), weighted AS (SELECT *,${frequencies} FROM matched) SELECT * FROM weighted ORDER BY (${rarity}) DESC, position ASC, id DESC LIMIT 1000`,
+        `WITH RECURSIVE matched AS (SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body,s.position,t.key termIndex FROM document_sections s JOIN documents d ON d.id=s.document_id JOIN json_each(?) t ON s.body LIKE t.value ESCAPE '\\' WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?)))), weighted AS (SELECT *,COUNT(*) OVER (PARTITION BY termIndex) frequency FROM matched), numbered AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY termIndex) termNumber,COUNT(*) OVER (PARTITION BY id) termCount FROM weighted), scored(id,termNumber,rarity) AS (SELECT id,termNumber,1.0 / frequency FROM numbered WHERE termNumber=1 UNION ALL SELECT n.id,n.termNumber,scored.rarity + 1.0 / n.frequency FROM scored JOIN numbered n ON n.id=scored.id AND n.termNumber=scored.termNumber+1), flags AS (SELECT id,json_group_array(termIndex) termIndices FROM numbered GROUP BY id) SELECT n.id,n.documentId,n.documentTitle,n.documentKind,n.sourceUrl,n.location,n.body,n.position,flags.termIndices FROM numbered n JOIN scored ON scored.id=n.id AND scored.termNumber=n.termNumber JOIN flags ON flags.id=n.id WHERE n.termNumber=n.termCount ORDER BY scored.rarity DESC,n.position ASC,n.id DESC LIMIT 1000`,
       )
       .bind(
-        ...searchTerms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`),
+        JSON.stringify(patterns),
         query.tenantId,
-        ...searchTerms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`),
         query.customerSystemId,
         query.customerSystemId,
         query.customerSystemId,
       )
-      .all<MatchedSectionRow>();
-    return rankSectionRows(rows.results, searchTerms);
+      .all<SectionSearchRow & { position: number; termIndices: string }>();
+    const matchedRows: MatchedSectionRow[] = rows.results.map((row) => {
+      const flags = Object.fromEntries(
+        (JSON.parse(row.termIndices) as number[]).map((index) => [
+          `term${index}`,
+          1,
+        ]),
+      );
+      return { ...row, ...flags };
+    });
+    return rankSectionRows(matchedRows, searchTerms);
   }
   async changeRequestList(tenantId: string, _actorId: string) {
     return (
