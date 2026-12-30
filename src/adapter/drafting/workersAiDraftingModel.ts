@@ -23,7 +23,7 @@ const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
 const CITATION_CHECK_SYSTEM_PROMPT = [
   "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
-  "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
+  "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped, even as one of several alternatives. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
   "supported lists the pair numbers whose cited section itself says what the entry says. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
 ].join("\n");
 
