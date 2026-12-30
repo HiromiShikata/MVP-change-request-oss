@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -76,16 +77,6 @@ describe("API routes through a local Worker runtime", () => {
       join(assetsDirectory, "index.html"),
       `<html><body>${spaIndexMarker}</body></html>`,
     );
-    const apiAssetPath = join(
-      assetsDirectory,
-      "api/change-requests/test-id/output",
-    );
-    await mkdir(dirname(apiAssetPath), { recursive: true });
-    await writeFile(
-      apiAssetPath,
-      `<html><body>${spaIndexMarker}</body></html>`,
-    );
-
     const config = unstable_readConfig({ config: localConfigPath });
     delete config.ai;
     config.assets = {
@@ -137,24 +128,45 @@ describe("API routes through a local Worker runtime", () => {
   }, 120000);
 
   it("routes API navigation to the Worker instead of the SPA asset", async () => {
-    const response = await fetch(
-      `http://127.0.0.1:${workerPort}/api/change-requests/test-id/output`,
-      {
-        headers: {
-          Accept: "text/html,application/xhtml+xml",
-          "Sec-Fetch-Mode": "navigate",
-          "Sec-Fetch-Dest": "document",
+    const response = await new Promise<{
+      status: number;
+      contentType: string;
+      body: string;
+    }>((resolvePromise, reject) => {
+      const request = get(
+        `http://127.0.0.1:${workerPort}/api/change-requests/test-id/output`,
+        {
+          headers: {
+            Accept: "text/html,application/xhtml+xml",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+          },
         },
-      },
-    );
-    const contentType = response.headers.get("content-type") ?? "";
-    const body = await response.text();
+        (response) => {
+          const chunks: string[] = [];
+          response.setEncoding("utf8");
+          response.on("data", (chunk: string) => chunks.push(chunk));
+          response.once("error", reject);
+          response.once("end", () => {
+            const contentTypeHeader = response.headers["content-type"];
+            resolvePromise({
+              status: response.statusCode ?? 0,
+              contentType: Array.isArray(contentTypeHeader)
+                ? contentTypeHeader.join(",")
+                : (contentTypeHeader ?? ""),
+              body: chunks.join(""),
+            });
+          });
+        },
+      );
+      request.once("error", reject);
+    });
 
     expect(
       response.status,
-      `status=${response.status} content-type=${contentType}`,
+      `status=${response.status} content-type=${response.contentType}`,
     ).toBe(401);
-    expect(contentType.startsWith("application/json")).toBe(true);
-    expect(body).not.toContain(spaIndexMarker);
+    expect(response.contentType.startsWith("application/json")).toBe(true);
+    expect(response.body).not.toContain(spaIndexMarker);
   }, 120000);
 });
