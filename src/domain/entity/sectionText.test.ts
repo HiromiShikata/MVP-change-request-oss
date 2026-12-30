@@ -250,8 +250,8 @@ describe("isCitableQuote", () => {
     },
     {
       name: "short English sentence",
-      body: "Setup takes two weeks. Support is extra.",
-      quote: "Setup takes two weeks.",
+      body: "Go live now. Support is extra.",
+      quote: "Go live now.",
       expected: true,
     },
     {
