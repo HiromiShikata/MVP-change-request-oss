@@ -253,7 +253,10 @@ describe("WorkersAiDraftingModel", () => {
 
     for (const item of cases) {
       const { ai } = scriptedAiResults([item.result]);
-      const session = new WorkersAiDraftingModel(ai).startSession(request);
+      const session = new WorkersAiDraftingModel(
+        ai,
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      ).startSession(request);
       await expect(session.nextStep([])).rejects.toThrow();
     }
   });
@@ -267,10 +270,35 @@ describe("WorkersAiDraftingModel", () => {
         usage: { completion_tokens: 4000 },
       },
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(
+      ai,
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    ).startSession(request);
 
     await expect(session.nextStep([])).rejects.toThrow(
       "invalid drafting reply",
+    );
+  });
+
+  it("rejects a default-model reply stopped for length", async () => {
+    const { ai } = scriptedAiResults([
+      {
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content:
+                '{"action":"submit","requirement":[],"affected_scope":[],"test_viewpoint":[],"estimate":[]',
+            },
+            finish_reason: "length",
+          },
+        ],
+      },
+    ]);
+    const session = new WorkersAiDraftingModel(ai).startSession(request);
+
+    await expect(session.nextStep([])).rejects.toThrow(
+      "Workers AI stopped for length",
     );
   });
 
