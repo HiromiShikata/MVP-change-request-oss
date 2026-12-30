@@ -261,10 +261,29 @@ export function sectionTextExcerpt(
   return sectionTextSplit(text, maximumCharacters)[0] ?? "";
 }
 
+function hasFencedLine(
+  body: string,
+  quote: string,
+  normalize: (text: string) => string,
+): boolean {
+  let fenced = false;
+  for (const line of body.split(/\r\n|[\r\n]/u)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+      fenced = !fenced;
+    } else if (fenced && normalize(line) === quote) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isCitableQuote(sectionBody: string, quote: string): boolean {
   const normalize = (text: string) => text.replace(/\s+/gu, " ").trim();
   const normalizedQuote = normalize(quote);
-  if (!normalizedQuote || normalizedQuote.startsWith("#")) return false;
+  if (!normalizedQuote) return false;
+  if (normalizedQuote.startsWith("#"))
+    return hasFencedLine(sectionBody, normalizedQuote, normalize);
   if (normalizedQuote.length >= 15)
     return normalize(sectionBody).includes(normalizedQuote);
   return sectionBody.split(/\r\n|[\r\n]/u).some((line) => {
