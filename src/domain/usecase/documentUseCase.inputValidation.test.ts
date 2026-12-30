@@ -17,7 +17,6 @@ const owner: Actor = {
   permissions: [],
 };
 
-// The use case must reject an unknown kind before it touches any repository.
 const dependencies = {} as Dependencies;
 
 describe("document kind validation", () => {

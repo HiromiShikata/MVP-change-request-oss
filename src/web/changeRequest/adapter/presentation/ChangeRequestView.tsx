@@ -112,12 +112,9 @@ function ItemCard({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<FormFailure | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // The typed text is the source of truth for the field while the user types.
-  // Server state arrives later after every save, so it must not overwrite the field.
   const [effortInput, setEffortInput] = useState(
     item.effortDays === null ? "" : String(item.effortDays),
   );
-  // Saves run one after another in typed order, so the last typed value is saved last.
   const effortSaves = useRef<Promise<void>>(Promise.resolve());
   const submit = async (action: () => Promise<void>, closeEditor = false) => {
     setPending(true);

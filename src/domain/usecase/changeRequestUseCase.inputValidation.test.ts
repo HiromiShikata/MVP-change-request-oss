@@ -16,7 +16,6 @@ const owner: Actor = {
   permissions: [],
 };
 
-// The use case must reject these before it touches any repository.
 const dependencies = {} as Dependencies;
 
 describe("change request receivedOn validation", () => {

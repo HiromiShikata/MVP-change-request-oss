@@ -31,8 +31,6 @@ import { ChangeRequestView } from "./ChangeRequestView";
 
 type PendingSave = { value: number | null; complete: () => void };
 
-// The page reloads the server state after every save, so the effort value the
-// parent passes back arrives later than the keystrokes that caused it.
 function EffortPage({ saves }: { saves: PendingSave[] }) {
   const [effortDays, setEffortDays] = useState<number | null>(null);
   return (
