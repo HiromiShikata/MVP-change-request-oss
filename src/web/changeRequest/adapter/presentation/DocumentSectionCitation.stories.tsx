@@ -13,6 +13,7 @@ const section = {
   documentTitle: "ログイン仕様書",
   location: "第1章 / 入力欄",
   sourceUrl: "https://example.test/spec",
+  quote: "",
 };
 
 export const ShortBody: StoryObj<typeof meta> = {
