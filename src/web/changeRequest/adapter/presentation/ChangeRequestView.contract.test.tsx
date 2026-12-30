@@ -109,12 +109,12 @@ describe("ChangeRequestView item action contract", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    await waitFor(() =>
-      expect(onItemEdit).toHaveBeenCalledWith("item-a", "変更後の内容"),
-    );
+    await waitFor(() => {
+      expect(onItemEdit).toHaveBeenCalledWith("item-a", "変更後の内容");
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getByRole("status").textContent).toContain("保存しました");
+    });
     expect(apiRequest).not.toHaveBeenCalled();
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("保存しました");
   });
 
   it("renders read-only item content as safe inline Markdown", () => {
