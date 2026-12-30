@@ -1,8 +1,6 @@
 import type {
-  ChangeRequestItemInput,
   ChangeRequestRepository,
   CustomerSystemSummary,
-  Section,
 } from "../../../domain/usecase/adapter-interface/repository/changeRequestRepository";
 import type { DocumentCreate } from "../../../domain/usecase/adapter-interface/repository/documentRepository";
 
@@ -39,89 +37,6 @@ function required<T>(value: T | null | undefined): T {
   if (value === null || value === undefined)
     throw new Error("保存したデータが見つかりません");
   return value;
-}
-
-type SectionSearchRow = {
-  id: string;
-  documentId: string;
-  documentTitle: string;
-  documentKind: Section["documentKind"];
-  sourceUrl: string | null;
-  location: string;
-  body: string;
-};
-
-type MatchedSectionRow = SectionSearchRow & {
-  position: number;
-  [termFlag: `term${number}`]: number;
-};
-
-function countOccurrences(body: string, term: string): number {
-  const lowerBody = body.toLowerCase();
-  const lowerTerm = term.toLowerCase();
-  let count = 0;
-  let index = lowerBody.indexOf(lowerTerm);
-  while (lowerTerm.length > 0 && index !== -1) {
-    count += 1;
-    index = lowerBody.indexOf(lowerTerm, index + lowerTerm.length);
-  }
-  return count;
-}
-
-function rankSectionRows(
-  rows: MatchedSectionRow[],
-  terms: string[],
-): Section[] {
-  const termWeights = terms.map((_, index) => {
-    const documentFrequency = rows.filter(
-      (row) => row[`term${index}`] === 1,
-    ).length;
-    return documentFrequency === 0
-      ? 0
-      : Math.log(rows.length / documentFrequency);
-  });
-  const scored = rows.map((row) => {
-    const score = termWeights.reduce(
-      (total, weight, index) =>
-        total + (row[`term${index}`] === 1 ? weight : 0),
-      0,
-    );
-    const occurrences = terms.reduce(
-      (total, term) => total + countOccurrences(row.body, term),
-      0,
-    );
-    return {
-      row,
-      score,
-      density: occurrences / Math.max(1, [...row.body].length),
-    };
-  });
-  scored.sort(
-    (a, b) =>
-      b.score - a.score ||
-      b.density - a.density ||
-      a.row.position - b.row.position ||
-      (a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0),
-  );
-  const chunksPerLocation = new Map<string, number>();
-  const ranked: Section[] = [];
-  for (const { row } of scored) {
-    if (ranked.length === 8) break;
-    const key = JSON.stringify([row.documentId, row.location]);
-    const chunks = chunksPerLocation.get(key) ?? 0;
-    if (chunks >= 2) continue;
-    chunksPerLocation.set(key, chunks + 1);
-    ranked.push({
-      id: row.id,
-      documentId: row.documentId,
-      documentTitle: row.documentTitle,
-      documentKind: row.documentKind,
-      sourceUrl: row.sourceUrl,
-      location: row.location,
-      body: row.body,
-    });
-  }
-  return ranked;
 }
 
 export class D1ChangeRequestRepository implements ChangeRequestRepository {
@@ -368,32 +283,39 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     query: { tenantId: string; customerSystemId: string | null },
     text: string,
   ) {
-    const searchTerms = text.trim()
-      ? [...new Set(text.trim().split(/\s+/))]
-      : [""];
+    const escaped = text.replace(/[\\%_]/g, "\\$&");
+    const short = [...text].length < 3;
+    const searchTerms = text.trim() ? text.trim().split(/\s+/) : [""];
     const searchConditions = searchTerms
       .map(() => "s.body LIKE ? ESCAPE '\\'")
-      .join(" OR ");
-    const termFlags = searchTerms
-      .map(
-        (_, index) =>
-          `CASE WHEN s.body LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END AS term${index}`,
-      )
-      .join(",");
+      .join(" AND ");
     const rows = await this.database
       .prepare(
-        `SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body,s.position,${termFlags} FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND (${searchConditions}) AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?)))`,
+        short
+          ? "SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND s.body LIKE ? ESCAPE '\\' AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8"
+          : `SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND ${searchConditions} AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8`,
       )
       .bind(
-        ...searchTerms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`),
-        query.tenantId,
-        ...searchTerms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`),
-        query.customerSystemId,
-        query.customerSystemId,
-        query.customerSystemId,
+        ...(short
+          ? [
+              query.tenantId,
+              `%${escaped}%`,
+              query.customerSystemId,
+              query.customerSystemId,
+              query.customerSystemId,
+            ]
+          : [
+              query.tenantId,
+              ...searchTerms.map(
+                (term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`,
+              ),
+              query.customerSystemId,
+              query.customerSystemId,
+              query.customerSystemId,
+            ]),
       )
-      .all<MatchedSectionRow>();
-    return rankSectionRows(rows.results, searchTerms);
+      .all<any>();
+    return rows.results;
   }
   async changeRequestList(tenantId: string, _actorId: string) {
     return (

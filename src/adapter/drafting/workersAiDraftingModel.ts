@@ -19,7 +19,8 @@ export type WorkersAiBinding = {
   run(model: string, input: unknown): Promise<unknown>;
 };
 
-export const WORKERS_AI_DRAFTING_MODEL = "@cf/openai/gpt-oss-120b";
+export const WORKERS_AI_DRAFTING_MODEL =
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_MODEL_CALLS_PER_DRAFT = 7;

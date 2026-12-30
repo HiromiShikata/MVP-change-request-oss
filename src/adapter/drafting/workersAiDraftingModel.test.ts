@@ -946,6 +946,7 @@ describe("WorkersAiDraftingModel", () => {
         json_schema: {
           type: "object",
           required: ["contradicting", "supported"],
+          additionalProperties: false,
           properties: {
             contradicting: { type: "array", items: { type: "integer" } },
             supported: {
@@ -1457,7 +1458,7 @@ describe("WorkersAiDraftingModel", () => {
     }
   });
 
-  it("uses the gpt-oss request format by default for drafting and checking", async () => {
+  it("uses the main default model for drafting and checking", async () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
@@ -1468,31 +1469,19 @@ describe("WorkersAiDraftingModel", () => {
     await session.nextStep([]);
     expect(calls).toHaveLength(2);
     for (const call of calls) {
-      expect(call.model).toBe("@cf/openai/gpt-oss-120b");
+      expect(call.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
       expect(Object.keys(call.input as object).sort()).toEqual([
         "max_tokens",
         "messages",
-        "reasoning_effort",
         "response_format",
       ]);
       expect(call.input).toMatchObject({
         response_format: {
           type: "json_schema",
-          json_schema: {
-            name: expect.any(String),
-            schema: expect.any(Object),
-          },
+          json_schema: { type: "object" },
         },
       });
     }
-    expect(
-      (calls[0]?.input as { reasoning_effort?: string } | undefined)
-        ?.reasoning_effort,
-    ).toBe("low");
-    expect(
-      (calls[1]?.input as { reasoning_effort?: string } | undefined)
-        ?.reasoning_effort,
-    ).toBe("medium");
   });
 
   it("does not send reasoning effort to the llama model", async () => {

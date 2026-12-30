@@ -13,7 +13,10 @@ describe("AnthropicDraftingModel", () => {
           return Response.json({
             stop_reason: "end_turn",
             content: [
-              { type: "text", text: '{"contradicting":[],"supported":[]}' },
+              {
+                type: "text",
+                text: '{"contradicting":[],"supported":[{"pair":0,"quote":"A sufficiently long cited sentence."}]}',
+              },
             ],
           });
         }
@@ -70,7 +73,18 @@ describe("AnthropicDraftingModel", () => {
       searches: [{ callId: "search-call", query: "二文字" }],
     });
     const submit = await session.nextStep([
-      { callId: "search-call", sections: [] },
+      {
+        callId: "search-call",
+        sections: [
+          {
+            id: "section-a",
+            documentTitle: "spec",
+            documentKind: "specification",
+            location: "1",
+            body: "A sufficiently long cited sentence.",
+          },
+        ],
+      },
     ]);
     expect(submit).toEqual({
       kind: "submit",
@@ -78,8 +92,8 @@ describe("AnthropicDraftingModel", () => {
         {
           category: "requirement",
           content: "要件",
-          sectionIds: [],
-          quotes: {},
+          sectionIds: ["section-a"],
+          quotes: { "section-a": "A sufficiently long cited sentence." },
           effortDays: null,
         },
       ],
@@ -233,7 +247,13 @@ describe("AnthropicDraftingModel", () => {
           return Response.json({
             stop_reason: "end_turn",
             content: [
-              { type: "text", text: '{"contradicting":[],"supported":[]}' },
+              {
+                type: "text",
+                text: JSON.stringify({
+                  contradicting: [],
+                  supported: [{ pair: 0, quote }],
+                }),
+              },
             ],
           });
         }

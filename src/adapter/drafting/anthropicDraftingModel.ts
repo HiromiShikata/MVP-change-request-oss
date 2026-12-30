@@ -10,7 +10,12 @@ import type {
   DraftingSearchResult,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
-import { CITATION_CHECK_SYSTEM_PROMPT, checkedDraft } from "./draftingCheck";
+import {
+  CITATION_CHECK_SYSTEM_PROMPT,
+  checkedDraft,
+  checkSchema,
+  citationCheckPayload,
+} from "./draftingCheck";
 import { categories, proposal, record, string } from "./draftingProposal";
 
 function toolBlock(
@@ -166,22 +171,22 @@ export class AnthropicDraftingModel implements DraftingModel {
             });
           });
           if (!items.length) return { kind: "submit", items };
+          const { pairs, payload } = citationCheckPayload(
+            `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
+            items,
+            sectionBodies,
+          );
           const checkResponse = await this.client.messages.create({
             model: request.model,
             max_tokens: 4000,
             system: CITATION_CHECK_SYSTEM_PROMPT,
+            output_config: {
+              format: { type: "json_schema", schema: checkSchema },
+            },
             messages: [
               {
                 role: "user",
-                content: JSON.stringify({
-                  request: `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
-                  entries: items.map((item, entry) => ({
-                    entry,
-                    content: item.content,
-                  })),
-                  sections: [],
-                  citations: [],
-                }),
+                content: JSON.stringify(payload),
               },
             ],
           });
@@ -199,9 +204,30 @@ export class AnthropicDraftingModel implements DraftingModel {
           } catch {
             throw new Error("invalid draft check");
           }
+          const check = checkedDraft(checkReply, items, "Anthropic");
+          const supported = new Map<number, string>();
+          for (const { pair, quote } of check.supported) {
+            const citation = pairs[pair];
+            const body = citation && sectionBodies.get(citation.sectionId);
+            if (body !== undefined && isCitableQuote(body, quote))
+              supported.set(pair, quote);
+          }
           return {
             kind: "submit",
-            items: checkedDraft(checkReply, items, "Anthropic").select(items),
+            items: check.select(
+              items.map((item, itemIndex) => {
+                const quotes = Object.fromEntries(
+                  pairs.flatMap((citation, pair) => {
+                    const quote = supported.get(pair);
+                    return citation.itemIndex === itemIndex &&
+                      quote !== undefined
+                      ? [[citation.sectionId, quote]]
+                      : [];
+                  }),
+                );
+                return { ...item, sectionIds: Object.keys(quotes), quotes };
+              }),
+            ),
           };
         }
         return {

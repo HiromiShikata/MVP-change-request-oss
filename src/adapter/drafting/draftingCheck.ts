@@ -9,6 +9,7 @@ export const supportedSchema = {
   items: {
     type: "object",
     required: ["pair", "quote"],
+    additionalProperties: false,
     properties: { pair: { type: "integer" }, quote: { type: "string" } },
   },
 };
@@ -31,6 +32,7 @@ export function validSupported(
 export const checkSchema = {
   type: "object",
   required: ["contradicting", "supported"],
+  additionalProperties: false,
   properties: {
     contradicting: { type: "array", items: { type: "integer" } },
     supported: supportedSchema,
@@ -55,5 +57,37 @@ export function checkedDraft<T>(
     supported: reply.supported,
     select: (checkedItems: T[]) =>
       checkedItems.filter((_, entry) => !contradicting.has(entry)),
+  };
+}
+
+export function citationCheckPayload(
+  request: string,
+  items: { content: string; sectionIds: string[] }[],
+  sectionBodies: Map<string, string>,
+) {
+  const pairs = items.flatMap((item, itemIndex) =>
+    item.sectionIds.flatMap((sectionId) =>
+      sectionBodies.has(sectionId) ? [{ itemIndex, sectionId }] : [],
+    ),
+  );
+  const sectionIds = [...new Set(pairs.map((pair) => pair.sectionId))];
+  const sectionNumbers = new Map(
+    sectionIds.map((sectionId, section) => [sectionId, section]),
+  );
+  return {
+    pairs,
+    payload: {
+      request,
+      entries: items.map((item, entry) => ({ entry, content: item.content })),
+      sections: sectionIds.map((sectionId, section) => ({
+        section,
+        text: sectionBodies.get(sectionId),
+      })),
+      citations: pairs.map((citation, pair) => ({
+        pair,
+        entry: citation.itemIndex,
+        section: sectionNumbers.get(citation.sectionId),
+      })),
+    },
   };
 }

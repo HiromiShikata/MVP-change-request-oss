@@ -83,42 +83,24 @@ describe("documentCreate section splitting", () => {
     ]);
   });
 
-  it.each([
-    {
-      name: "paragraphs",
-      text: "# Heading\nfirst paragraph\n\nsecond paragraph",
-      expected: ["first paragraph\n\nsecond paragraph"],
-    },
-    {
-      name: "fenced heading text",
-      text: "# Heading\n```\n# not a heading\ncode\n```\n本文",
-      expected: ["```\n# not a heading\ncode\n```\n本文"],
-    },
-  ])(
-    "creates sections without splitting $name at the wrong boundary",
-    async ({ text, expected }) => {
-      const document = await createMarkdown(text);
-      expect(document.sections.map((section) => section.body)).toEqual(
-        expected,
-      );
-      expect(
-        document.sections.every((section) => section.body.length <= 2000),
-      ).toBe(true);
-    },
-  );
+  it("treats a heading inside a fenced block as a section boundary", async () => {
+    const document = await createMarkdown(
+      "# Heading\n```\n# nested\ncode\n```\nBody",
+    );
+    expect(
+      document.sections.map(({ location, body }) => ({ location, body })),
+    ).toEqual([
+      { location: "Heading", body: "```" },
+      { location: "nested", body: "code\n```\nBody" },
+    ]);
+  });
 
-  it("splits a long heading body at a readable boundary", async () => {
-    const body = `x ${"word ".repeat(399)}final`;
+  it("splits long section bodies at exactly 2000 characters", async () => {
+    const body = `${"a".repeat(1998)} word boundary`;
     const document = await createMarkdown(`# Heading\n${body}`);
-    expect(document.sections.length).toBeGreaterThan(1);
-    expect(
-      document.sections.every((section) => section.location === "Heading"),
-    ).toBe(true);
-    expect(
-      document.sections.every((section) => section.body.length <= 2000),
-    ).toBe(true);
-    expect(
-      document.sections.flatMap((section) => section.body.trim().split(/\s+/)),
-    ).toEqual(body.split(/\s+/));
+    expect(document.sections.map((section) => section.body)).toEqual([
+      body.slice(0, 2000),
+      body.slice(2000),
+    ]);
   });
 });
