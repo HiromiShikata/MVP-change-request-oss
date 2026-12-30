@@ -1508,7 +1508,10 @@ describe("WorkersAiDraftingModel", () => {
   it("keeps only the first two section ids of an item", async () => {
     const submit =
       '{"action":"submit","requirement":[{"content":"保管条件を確認する","sectionIds":["s1","s2","s3"],"effortDays":null}],"affected_scope":[],"test_viewpoint":[],"estimate":[]}';
-    const { ai } = scriptedAi([submit, '{"contradicting":[],"supported":[0,1]}']);
+    const { ai } = scriptedAi([
+      submit,
+      '{"contradicting":[],"supported":[0,1]}',
+    ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
     );

@@ -11,8 +11,7 @@ export type WorkersAiBinding = {
   run(model: string, input: unknown): Promise<unknown>;
 };
 
-export const WORKERS_AI_DRAFTING_MODEL =
-  "@cf/openai/gpt-oss-120b";
+export const WORKERS_AI_DRAFTING_MODEL = "@cf/openai/gpt-oss-120b";
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_MODEL_CALLS_PER_DRAFT = 7;
@@ -22,12 +21,11 @@ const MAX_CONTEXT_CHARACTERS = 16000;
 const MIN_SECTION_CONTEXT_CHARACTERS = 4000;
 const MAX_ASSISTANT_HISTORY_CHARACTERS = 1000;
 const MAX_SECTION_BODY_CHARACTERS = 2000;
-const CITATION_CHECK_SYSTEM_PROMPT =
-  [
-    "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
-    "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-    "supported lists the pair numbers whose cited section itself states what the entry states. A section about a different feature, a record of a past change that does not state the entry, or a shared word is not support.",
-  ].join("\n");
+const CITATION_CHECK_SYSTEM_PROMPT = [
+  "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
+  "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
+  "supported lists the pair numbers whose cited section itself states what the entry states. A section about a different feature, a record of a past change that does not state the entry, or a shared word is not support.",
+].join("\n");
 
 const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
@@ -343,7 +341,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
                   .completion_tokens as number)
               : undefined;
           if (
-            (!isGptOss && result.finish_reason === "length") ||
+            result.finish_reason === "length" ||
             firstChoiceRecord?.finish_reason === "length" ||
             (typeof completionTokens === "number" &&
               completionTokens >= MAX_OUTPUT_TOKENS)

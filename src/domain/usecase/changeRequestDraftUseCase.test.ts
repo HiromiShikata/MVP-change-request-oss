@@ -457,8 +457,7 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             messages.messages[0]?.content.includes("You check drafted entries")
           )
             return {
-              response:
-                '{"contradicting":[],"supported":[0,2,4,6]}',
+              response: '{"contradicting":[],"supported":[0,2,4,6]}',
             };
           if (
             messages.messages.some((message) =>
