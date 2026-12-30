@@ -229,7 +229,12 @@ describe("AnthropicDraftingModel", () => {
       quote: "## A sufficiently long heading",
       kept: false,
     },
-    { name: "word inside a sentence", body: "A complete sentence contains Short text.", quote: "Short text", kept: false },
+    {
+      name: "word inside a sentence",
+      body: "A complete sentence contains Short text.",
+      quote: "Short text",
+      kept: false,
+    },
     {
       name: "unknown section",
       body: "A complete supported sentence appears here.",
