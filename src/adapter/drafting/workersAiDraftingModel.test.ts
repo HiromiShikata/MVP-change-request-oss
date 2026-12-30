@@ -1187,14 +1187,14 @@ describe("WorkersAiDraftingModel", () => {
     ]);
 
     expect(
-      (calls[0]?.input as { messages: { content: string }[] }).messages[0]
-        ?.content,
+      (calls[0]?.input as { messages: { content: string }[] } | undefined)
+        ?.messages[0]?.content,
     ).toContain(
       "The request states what to change; document sections only describe the existing system and past changes. Never draft an entry that does what the request forbids or reports as the failure, even when a section describes it.",
     );
     expect(
-      (calls[2]?.input as { messages: { content: string }[] }).messages[0]
-        ?.content,
+      (calls[2]?.input as { messages: { content: string }[] } | undefined)
+        ?.messages[0]?.content,
     ).toBe(
       [
         "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
@@ -1607,10 +1607,12 @@ describe("WorkersAiDraftingModel", () => {
       });
     }
     expect(
-      (calls[0]?.input as { reasoning_effort?: string }).reasoning_effort,
+      (calls[0]?.input as { reasoning_effort?: string } | undefined)
+        ?.reasoning_effort,
     ).toBe("low");
     expect(
-      (calls[1]?.input as { reasoning_effort?: string }).reasoning_effort,
+      (calls[1]?.input as { reasoning_effort?: string } | undefined)
+        ?.reasoning_effort,
     ).toBe("medium");
   });
 
