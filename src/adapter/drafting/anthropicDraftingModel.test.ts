@@ -66,6 +66,7 @@ describe("AnthropicDraftingModel", () => {
           category: "requirement",
           content: "要件",
           sectionIds: ["section-a"],
+          quotes: {},
           effortDays: null,
         },
       ],

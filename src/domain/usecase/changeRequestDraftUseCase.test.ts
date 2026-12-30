@@ -269,6 +269,10 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             category: "estimate",
             content: "二日",
             sectionIds: ["allowed-long-section", "not-returned"],
+            quotes: {
+              "allowed-long-section": "needle",
+              "not-returned": "unavailable",
+            },
             effortDays: 2,
           },
         ],
@@ -329,6 +333,11 @@ describe("change request draft use case", { timeout: 60000 }, () => {
               "second-spec-section",
               "not-returned",
             ],
+            quotes: {
+              "first-record-section": "first query",
+              "second-spec-section": "second query",
+              "not-returned": "unavailable",
+            },
             effortDays: 2,
           },
         ],
