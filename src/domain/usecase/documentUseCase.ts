@@ -114,10 +114,9 @@ export async function documentCreate(
   if (
     input.customerSystemIds.length === 0 &&
     !actor.isOwner &&
-    !(await dependencies.customerSystems.customerAllowed(
+    !(await dependencies.customerSystems.unrestricted(
       tenant.tenantId,
       actor.id,
-      "",
       ["document_management"],
     ))
   )
