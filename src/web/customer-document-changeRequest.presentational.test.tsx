@@ -112,7 +112,7 @@ describe("Change request presentation", () => {
       />,
     );
     expect(await screen.findByText("根拠資料なし")).toBeTruthy();
-    expect(screen.getByText("未入力")).toBeTruthy();
+    expect(screen.getByPlaceholderText("未入力")).toBeTruthy();
     expect(screen.getByText("未確認")).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "出力" }) as HTMLButtonElement)
