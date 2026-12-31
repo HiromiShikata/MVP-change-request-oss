@@ -202,28 +202,18 @@ export class AnthropicDraftingModel implements DraftingModel {
             keywords,
             sectionSearch,
             async (system, user) => {
-              let selectionResponse: Message;
-              try {
-                selectionResponse = (await this.client.messages.create({
-                  model: request.model,
-                  max_tokens: 4000,
-                  system,
-                  output_config: {
-                    format: {
-                      type: "json_schema",
-                      schema: citationSelectionSchema,
-                    },
+              const selectionResponse = (await this.client.messages.create({
+                model: request.model,
+                max_tokens: 4000,
+                system,
+                output_config: {
+                  format: {
+                    type: "json_schema",
+                    schema: citationSelectionSchema,
                   },
-                  messages: [{ role: "user", content: user }],
-                })) as Message;
-              } catch (error) {
-                if (
-                  error instanceof TypeError &&
-                  error.message.includes("Body has already been read")
-                )
-                  return { selections: [] };
-                throw error;
-              }
+                },
+                messages: [{ role: "user", content: user }],
+              })) as Message;
               const selectionText = selectionResponse.content
                 .filter((block) => block.type === "text")
                 .map((block) => block.text)
@@ -233,12 +223,7 @@ export class AnthropicDraftingModel implements DraftingModel {
                 const end = selectionText.lastIndexOf("}");
                 if (start < 0 || end <= start) throw new Error("invalid");
                 return JSON.parse(selectionText.slice(start, end + 1));
-              } catch (error) {
-                if (
-                  error instanceof TypeError &&
-                  error.message.includes("Body has already been read")
-                )
-                  return { selections: [] };
+              } catch {
                 throw new Error("invalid citation selection");
               }
             },
