@@ -4,12 +4,16 @@ import { App as ChangeRequestApp } from "./changeRequest";
 import { App as CustomerApp } from "./customer";
 import { App as DocumentApp } from "./document";
 import { AppLayout } from "./layout/adapter/presentation/AppLayout";
+import {
+  PrivacyPolicyPage,
+  SpecifiedCommercialTransactionPage,
+  TermsOfServicePage,
+} from "./legalDocument";
 import { FileImportPage, OrganizationListPage } from "./organization";
 import {
   PasswordResetConfirmPage,
   PasswordResetRequestPage,
 } from "./passwordReset";
-import { PrivacyPolicyPage } from "./privacy";
 import { ProfilePage } from "./profile";
 import { RoleFormPage, RoleListPage } from "./role";
 import { SessionCreatePage } from "./session";
@@ -154,6 +158,12 @@ function AuthenticatedApp({
   );
 }
 
+const LEGAL_DOCUMENT_PATHS = [
+  "/terms",
+  "/privacy",
+  "/legal/commercial-transaction",
+];
+
 export function App() {
   const { pathname, search } = useLocationPath();
   const [actor, setActor] = useState<Actor | null | undefined>(undefined);
@@ -188,7 +198,7 @@ export function App() {
     Boolean(invitation) ||
     Boolean(reset) ||
     pathname === "/password-reset" ||
-    pathname === "/privacy";
+    LEGAL_DOCUMENT_PATHS.includes(pathname);
   useEffect(() => {
     if (!isPublic && redirect && redirect !== pathname) {
       navigate(redirect);
@@ -205,8 +215,14 @@ export function App() {
   if (pathname === "/password-reset") {
     return <PasswordResetRequestPage />;
   }
+  if (pathname === "/terms") {
+    return <TermsOfServicePage />;
+  }
   if (pathname === "/privacy") {
     return <PrivacyPolicyPage />;
+  }
+  if (pathname === "/legal/commercial-transaction") {
+    return <SpecifiedCommercialTransactionPage />;
   }
   if (error || actor === undefined) {
     return (

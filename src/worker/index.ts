@@ -8,6 +8,10 @@ import {
   type AttemptLimiter,
   credentialAttemptRejection,
 } from "../adapter/endpoint/rest/credentialAttemptLimit";
+import {
+  LEGAL_DOCUMENT_EFFECTIVE_DATE_PATH,
+  legalDocumentEffectiveDateResponse,
+} from "../adapter/endpoint/rest/legalDocumentEffectiveDate";
 import { responseError, responseJson } from "../adapter/endpoint/rest/response";
 import { routePatternOf, routeRequest } from "../adapter/endpoint/rest/router";
 import {
@@ -56,6 +60,7 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   OPERATOR_EMAIL?: string;
   APP_ORIGIN?: string;
+  LEGAL_DOCUMENTS_EFFECTIVE_DATE?: string;
 }
 
 const unboundAi: WorkersAiBinding = {
@@ -156,6 +161,9 @@ export async function handleRequest(
     return env.ASSETS.fetch(request);
   }
   try {
+    if (url.pathname === LEGAL_DOCUMENT_EFFECTIVE_DATE_PATH) {
+      return legalDocumentEffectiveDateResponse(env);
+    }
     const rejection = await credentialAttemptRejection(
       request,
       env.CREDENTIAL_ATTEMPT_LIMIT === "disabled"
