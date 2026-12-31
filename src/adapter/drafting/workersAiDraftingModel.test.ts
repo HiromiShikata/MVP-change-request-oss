@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { DraftingStep } from "../../domain/usecase/adapter-interface/draftingModel";
+import type {
+  DraftingSection,
+  DraftingStep,
+} from "../../domain/usecase/adapter-interface/draftingModel";
 import { WorkersAiDraftingModel } from "./workersAiDraftingModel";
 
 const request = {
@@ -40,6 +43,8 @@ function scriptedAiResults(results: unknown[]) {
 }
 
 describe("WorkersAiDraftingModel", () => {
+  const noSectionSearch = async (): Promise<DraftingSection[]> => [];
+
   it("submits multiple separately categorized request sentences", async () => {
     const { ai } = scriptedAi([
       JSON.stringify({
@@ -74,11 +79,145 @@ describe("WorkersAiDraftingModel", () => {
     });
   });
 
+  it("searches submitted items and selects a citation before checking them", async () => {
+    const section = {
+      id: "found-section",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The requested address must appear on the invoice.",
+    };
+    const { ai, calls } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          { content: "Show the address on the invoice", sectionIds: [], effortDays: null },
+        ],
+      }),
+      JSON.stringify({ selections: [{ entry: 0, sectionId: section.id }] }),
+      JSON.stringify({
+        contradicting: [],
+        supported: [{ pair: 0, quote: section.body }],
+      }),
+    ]);
+    const queries: string[] = [];
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      async (query) => {
+        queries.push(query);
+        return [section];
+      },
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [{ sectionIds: [section.id], quotes: { [section.id]: section.body } }],
+    });
+    expect(queries).toHaveLength(1);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("leaves an item uncited when citation selection explicitly returns none", async () => {
+    const section = {
+      id: "candidate-section",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The address is optional.",
+    };
+    const { ai } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+      }),
+      JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }),
+      JSON.stringify({ contradicting: [], supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      async () => [section],
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("retries unanswered citation selections once and then fails", async () => {
+    const section = {
+      id: "candidate-section",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The address is optional.",
+    };
+    const { ai } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+      }),
+      JSON.stringify({ selections: [] }),
+      JSON.stringify({ selections: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      async () => [section],
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow(
+      "incomplete citation selection",
+    );
+  });
+
+  it("treats a section outside an entry's candidates as unanswered", async () => {
+    const section = {
+      id: "candidate-section",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The address is optional.",
+    };
+    const { ai } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+      }),
+      JSON.stringify({ selections: [{ entry: 0, sectionId: "other-section" }] }),
+      JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }),
+      JSON.stringify({ contradicting: [], supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      async () => [section],
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("does not make a citation selection call when item searches have no candidates", async () => {
+    const { ai, calls } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+      }),
+      JSON.stringify({ contradicting: [], supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({ kind: "submit" });
+    expect(calls).toHaveLength(2);
+  });
+
   it("uses gpt-oss-120b as the default model", async () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["test"]}',
     ]);
-    await new WorkersAiDraftingModel(ai).startSession(request).nextStep([]);
+    await new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch).nextStep([]);
     expect(calls[0].model).toBe("@cf/openai/gpt-oss-120b");
   });
 
@@ -311,7 +450,7 @@ describe("WorkersAiDraftingModel", () => {
       const session = new WorkersAiDraftingModel(
         ai,
         "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      ).startSession(request);
+      ).startSession(request, noSectionSearch);
       await expect(session.nextStep([])).rejects.toThrow();
     }
   });
@@ -327,7 +466,7 @@ describe("WorkersAiDraftingModel", () => {
     const session = new WorkersAiDraftingModel(
       ai,
       "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    ).startSession(request);
+    ).startSession(request, noSectionSearch);
 
     await expect(session.nextStep([])).rejects.toThrow(
       "invalid drafting reply",
@@ -348,7 +487,7 @@ describe("WorkersAiDraftingModel", () => {
         ],
       },
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
 
     await expect(session.nextStep([])).rejects.toThrow(
       "Workers AI stopped for length",
@@ -376,7 +515,7 @@ describe("WorkersAiDraftingModel", () => {
 
     for (const item of cases) {
       const { ai } = scriptedAiResults([item.result]);
-      const session = new WorkersAiDraftingModel(ai).startSession(request);
+      const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
       await expect(session.nextStep([])).resolves.toEqual({
         kind: "submit",
         items: [],
@@ -756,7 +895,7 @@ describe("WorkersAiDraftingModel", () => {
     ];
     for (const reply of cases) {
       const { ai } = scriptedAi([reply]);
-      const session = new WorkersAiDraftingModel(ai).startSession(request);
+      const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
       await expect(session.nextStep([])).rejects.toThrow();
     }
   });
@@ -976,7 +1115,7 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
 
     await expect(
       session.nextStep([
@@ -1007,7 +1146,7 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
 
     await expect(
       session.nextStep([
@@ -1057,7 +1196,7 @@ describe("WorkersAiDraftingModel", () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"要件","sectionIds":["s1"],"effortDays":null}]}';
     const { ai } = scriptedAi([submit, response]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
 
     await expect(
       session.nextStep([
@@ -1087,7 +1226,7 @@ describe("WorkersAiDraftingModel", () => {
         choices: [{ finish_reason: "length" }],
       },
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
 
     await expect(
       session.nextStep([
@@ -1174,7 +1313,7 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
 
     await expect(
       session.nextStep([
@@ -1238,7 +1377,7 @@ describe("WorkersAiDraftingModel", () => {
     const session = new WorkersAiDraftingModel(
       ai,
       "@cf/openai/gpt-oss-120b",
-    ).startSession(request);
+    ).startSession(request, noSectionSearch);
 
     await expect(session.nextStep([])).resolves.toMatchObject({
       kind: "submit",
@@ -1338,7 +1477,7 @@ describe("WorkersAiDraftingModel", () => {
     const session = new WorkersAiDraftingModel(
       ai,
       "@cf/openai/gpt-oss-120b",
-    ).startSession(request);
+    ).startSession(request, noSectionSearch);
 
     await expect(
       session.nextStep([
@@ -1459,7 +1598,7 @@ describe("WorkersAiDraftingModel", () => {
       const session = new WorkersAiDraftingModel(
         ai,
         "@cf/openai/gpt-oss-120b",
-      ).startSession(request);
+      ).startSession(request, noSectionSearch);
       await expect(session.nextStep([])).rejects.toThrow(item.message);
     }
   });
@@ -1471,7 +1610,7 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request);
+    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
     await session.nextStep([]);
     expect(calls).toHaveLength(2);
     for (const call of calls) {
@@ -1504,7 +1643,7 @@ describe("WorkersAiDraftingModel", () => {
     const session = new WorkersAiDraftingModel(
       ai,
       "@cf/meta/llama-3.1-8b-instruct",
-    ).startSession(request);
+    ).startSession(request, noSectionSearch);
 
     await session.nextStep([]);
 

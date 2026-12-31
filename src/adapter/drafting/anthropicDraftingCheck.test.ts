@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicDraftingModel } from "./anthropicDraftingModel";
 
+const noSectionSearch = async () => [];
+
 const draftItems = [
   {
     category: "requirement",
@@ -82,6 +84,275 @@ describe("Anthropic draft contradiction check", () => {
 });
 
 describe("Anthropic citation support check", () => {
+  it("searches submitted items and selects a citation before checking them", async () => {
+    const calls: Request[] = [];
+    const section = {
+      id: "found-section",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The requested address must appear on the invoice.",
+    };
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(new Request(input, init));
+        if (calls.length === 1)
+          return Response.json({
+            stop_reason: "tool_use",
+            content: [
+              {
+                type: "tool_use",
+                id: "submit",
+                name: "submit_draft",
+                input: {
+                  items: [
+                    {
+                      category: "requirement",
+                      content: "Show the address on the invoice",
+                      citations: [],
+                      keywords: [],
+                      effortDays: null,
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        if (calls.length === 2)
+          return Response.json({
+            stop_reason: "end_turn",
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  selections: [{ entry: 0, sectionId: section.id }],
+                }),
+              },
+            ],
+          });
+        return Response.json({
+          stop_reason: "end_turn",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                contradicting: [],
+                supported: [{ pair: 0, quote: section.body }],
+              }),
+            },
+          ],
+        });
+      },
+    );
+    const queries: string[] = [];
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      {
+        model: "m",
+        title: "Authentication",
+        body: "Show the address",
+        systemLabel: null,
+      },
+      async (query) => {
+        queries.push(query);
+        return [section];
+      },
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      items: [{ sectionIds: [section.id], quotes: { [section.id]: section.body } }],
+    });
+    expect(queries).toHaveLength(1);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("leaves an item uncited when citation selection explicitly returns none", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [
+                  {
+                    category: "requirement",
+                    content: "Change the address",
+                    citations: [],
+                    keywords: [],
+                    effortDays: null,
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [
+            { type: "text", text: JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }) },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ contradicting: [], supported: [] }) }],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      async () => [
+        {
+          id: "candidate",
+          documentTitle: "Specification",
+          documentKind: "specification",
+          location: "1",
+          body: "The address is optional.",
+        },
+      ],
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("retries unanswered selection once and errors", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [{ category: "requirement", content: "Change the address", citations: [], effortDays: null }],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValue(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ selections: [] }) }],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      async () => [
+        {
+          id: "candidate",
+          documentTitle: "Specification",
+          documentKind: "specification",
+          location: "1",
+          body: "The address is optional.",
+        },
+      ],
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow(
+      "incomplete citation selection",
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a section outside candidates as unanswered", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [{ category: "requirement", content: "Change the address", citations: [], effortDays: null }],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ selections: [{ entry: 0, sectionId: "outside" }] }) }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }) }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ contradicting: [], supported: [] }) }],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      async () => [
+        {
+          id: "candidate",
+          documentTitle: "Specification",
+          documentKind: "specification",
+          location: "1",
+          body: "The address is optional.",
+        },
+      ],
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("does not make a selection call when searches return no candidates", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [{ category: "requirement", content: "Change the address", citations: [], effortDays: null }],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ contradicting: [], supported: [] }) }],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({ kind: "submit" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   async function checkCitation(
     supported: { pair: number; quote: string }[] = [],
   ) {
