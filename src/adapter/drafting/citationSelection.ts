@@ -77,6 +77,32 @@ function parseSelectionReply(value: unknown): Map<number, string> {
   return parsed;
 }
 
+function selectionPayload(
+  entries: number[],
+  items: DraftingItemProposal[],
+  candidates: Map<number, string[]>,
+  sections: Map<string, DraftingSection>,
+) {
+  return {
+    entries: entries.map((entry) => ({
+      entry,
+      content: items[entry]?.content ?? "",
+      candidates: candidates.get(entry) ?? [],
+    })),
+    sections: [
+      ...new Set(entries.flatMap((entry) => candidates.get(entry) ?? [])),
+    ].map((id) => {
+      const section = sections.get(id);
+      return {
+        id,
+        documentTitle: section?.documentTitle ?? "",
+        location: section?.location ?? "",
+        body: section?.body.slice(0, 2000) ?? "",
+      };
+    }),
+  };
+}
+
 export async function selectDraftingCitations(
   items: DraftingItemProposal[],
   keywords: string[][],
@@ -109,48 +135,17 @@ export async function selectDraftingCitations(
     for (let start = 0; start < pending.length; ) {
       const chunk: number[] = [];
       for (const entry of pending.slice(start)) {
-        const candidateSections = [
-          ...new Set(chunk.flatMap((index) => candidates.get(index) ?? [])),
-          ...(candidates.get(entry) ?? []),
-        ];
-        const payload = {
-          entries: [...chunk, entry].map((index) => ({
-            entry: index,
-            content: items[index]?.content ?? "",
-            candidates: candidates.get(index) ?? [],
-          })),
-          sections: [...new Set(candidateSections)].map((id) => {
-            const section = sections.get(id);
-            return {
-              id,
-              documentTitle: section?.documentTitle ?? "",
-              location: section?.location ?? "",
-              body: section?.body ?? "",
-            };
-          }),
-        };
+        const payload = selectionPayload(
+          [...chunk, entry],
+          items,
+          candidates,
+          sections,
+        );
         if (JSON.stringify(payload).length > 18000 && chunk.length) break;
         chunk.push(entry);
       }
       if (!chunk.length) throw new Error("incomplete citation selection");
-      const payload = {
-        entries: chunk.map((entry) => ({
-          entry,
-          content: items[entry]?.content ?? "",
-          candidates: candidates.get(entry) ?? [],
-        })),
-        sections: [
-          ...new Set(chunk.flatMap((entry) => candidates.get(entry) ?? [])),
-        ].map((id) => {
-          const section = sections.get(id);
-          return {
-            id,
-            documentTitle: section?.documentTitle ?? "",
-            location: section?.location ?? "",
-            body: section?.body ?? "",
-          };
-        }),
-      };
+      const payload = selectionPayload(chunk, items, candidates, sections);
       const reply = parseSelectionReply(
         await select(CITATION_SELECTION_SYSTEM_PROMPT, JSON.stringify(payload)),
       );

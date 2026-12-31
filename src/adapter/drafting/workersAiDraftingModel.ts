@@ -39,7 +39,7 @@ const systemPrompt = [
   "Reply with exactly one JSON object and nothing else.",
   'To search the document sections, reply {"action":"search","queries":["keyword", ...]} with at most 8 short keywords.',
   'To submit the draft, reply {"action":"submit","requirement":[entry, ...],"affected_scope":[entry, ...],"test_viewpoint":[entry, ...],"estimate":[entry, ...]} where an entry is {"content":"Japanese text","sectionIds":["section id from the search results"],"keywords":["search word", ...],"effortDays":number or null}.',
-  "keywords is optional and contains up to five search words in the document language.",
+  "keywords contains 2 to 5 search words in the language of the reference document sections found, naming the subject of the entry.",
   "Submit at least one item for each of the four categories.",
   "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
   "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
@@ -87,7 +87,7 @@ function modelInput(
 function draftingSchema(forceSubmit: boolean) {
   const entry = {
     type: "object",
-    required: ["content", "sectionIds", "effortDays"],
+    required: ["content", "sectionIds", "keywords", "effortDays"],
     properties: {
       content: { type: "string" },
       sectionIds: { type: "array", items: { type: "string" } },
@@ -136,7 +136,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
 
   startSession(
     request: DraftingRequest,
-    sectionSearch: DraftingSectionSearch = async () => [],
+    sectionSearch: DraftingSectionSearch,
   ): DraftingSession {
     const requestPrefix = `依頼タイトル: ${request.title}\n本文: `;
     const requestSuffix = `\nシステム: ${request.systemLabel ?? "未指定"}`;
@@ -357,9 +357,20 @@ export class WorkersAiDraftingModel implements DraftingModel {
         };
         const itemsForSubmit = (reply: Record<string, unknown>) => {
           if (Array.isArray(reply.items)) {
-            return reply.items.map((entry) =>
-              proposal({ ...record(entry), quotes: {} }),
-            );
+            return reply.items.map((entry) => {
+              const entryRecord = record(entry);
+              return {
+                item: proposal({ ...entryRecord, quotes: {} }),
+                keywords: Array.isArray(entryRecord.keywords)
+                  ? entryRecord.keywords
+                      .filter(
+                        (keyword): keyword is string =>
+                          typeof keyword === "string",
+                      )
+                      .slice(0, 5)
+                  : [],
+              };
+            });
           }
           const categoryEntries = [
             ["requirement", reply.requirement],
@@ -374,16 +385,28 @@ export class WorkersAiDraftingModel implements DraftingModel {
             if (!Array.isArray(entries)) throw new Error("invalid submit");
             return entries.map((entry) => {
               const entryRecord = record(entry);
-              return proposal({
-                ...entryRecord,
-                category,
-                quotes: {},
-              });
+              return {
+                item: proposal({
+                  ...entryRecord,
+                  category,
+                  quotes: {},
+                }),
+                keywords: Array.isArray(entryRecord.keywords)
+                  ? entryRecord.keywords
+                      .filter(
+                        (keyword): keyword is string =>
+                          typeof keyword === "string",
+                      )
+                      .slice(0, 5)
+                  : [],
+              };
             });
           });
         };
         const { text, reply } = await runReply(input);
-        let items = reply.action === "submit" ? itemsForSubmit(reply) : [];
+        const parsedItems =
+          reply.action === "submit" ? itemsForSubmit(reply) : [];
+        let items = parsedItems.map(({ item }) => item);
         assistantHistory.push(truncate(text, MAX_ASSISTANT_HISTORY_CHARACTERS));
         if (reply.action === "search") {
           if (forceSubmit) throw new Error("invalid drafting action");
@@ -449,26 +472,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               (total, message) => total + message.content.length,
               0,
             );
-          const allEntries = Array.isArray(reply.items)
-            ? reply.items
-            : [
-                reply.requirement,
-                reply.affected_scope,
-                reply.test_viewpoint,
-                reply.estimate,
-              ]
-                .filter(Array.isArray)
-                .flat();
-          const keywords = items.map((_, entry) => {
-            const value = record(allEntries[entry]);
-            return Array.isArray(value.keywords)
-              ? value.keywords
-                  .filter(
-                    (keyword): keyword is string => typeof keyword === "string",
-                  )
-                  .slice(0, 5)
-              : [];
-          });
+          const keywords = parsedItems.map(({ keywords }) => keywords);
           const selected = await selectDraftingCitations(
             items,
             keywords,

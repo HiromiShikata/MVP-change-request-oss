@@ -5,7 +5,11 @@ import {
   actorRequireTenant,
 } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
-import type { DocumentKind } from "./adapter-interface/draftingModel";
+import type {
+  DocumentKind,
+  DraftingItemProposal,
+  DraftingSearchResult,
+} from "./adapter-interface/draftingModel";
 import type { ChangeRequestRepository } from "./adapter-interface/repository/changeRequestRepository";
 import type { Dependencies } from "./dependencies";
 
@@ -684,8 +688,7 @@ export async function changeRequestDraftRun(
   if (request?.status !== "drafting") return;
   try {
     const tenant = await dependencies.tenants.findById(input.tenantId);
-    const citationSearchResults: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
-      [];
+    const allResults: DraftingSearchResult[] = [];
     const session = dependencies.draftingModel.startSession(
       {
         model: tenant?.aiModel ?? "claude-sonnet-5-6",
@@ -701,20 +704,15 @@ export async function changeRequestDraftRun(
           },
           query,
         );
-        citationSearchResults.push({
-          callId: `citation-${citationSearchResults.length}`,
+        allResults.push({
+          callId: `citation-${allResults.length}`,
           sections,
         });
         return sections;
       },
     );
-    let results: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
-      [];
-    const allResults: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
-      [];
-    let submitted:
-      | import("./adapter-interface/draftingModel").DraftingItemProposal[]
-      | null = null;
+    let results: DraftingSearchResult[] = [];
+    let submitted: DraftingItemProposal[] | null = null;
     for (let attempt = 0; attempt < 8; attempt += 1) {
       allResults.push(...results);
       const step = await session.nextStep(results);
@@ -737,13 +735,11 @@ export async function changeRequestDraftRun(
     }
     if (!submitted?.length) throw new Error("empty draft");
     const returned = new Set(
-      [...allResults, ...citationSearchResults].flatMap((result) =>
+      allResults.flatMap((result) =>
         result.sections.map((section) => section.id),
       ),
     );
-    const sections = [...allResults, ...citationSearchResults].flatMap(
-      (result) => result.sections,
-    );
+    const sections = allResults.flatMap((result) => result.sections);
     await repository.changeRequestReplaceItems(
       input.tenantId,
       input.changeRequestId,

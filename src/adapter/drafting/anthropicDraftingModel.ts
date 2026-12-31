@@ -45,10 +45,7 @@ export class AnthropicDraftingModel implements DraftingModel {
         : {}),
     });
   }
-  startSession(
-    request: DraftingRequest,
-    sectionSearch: DraftingSectionSearch = async () => [],
-  ) {
+  startSession(request: DraftingRequest, sectionSearch: DraftingSectionSearch) {
     const sectionBodies = new Map<string, string>();
     const messages: Anthropic.MessageParam[] = [
       {
@@ -129,9 +126,10 @@ export class AnthropicDraftingModel implements DraftingModel {
                           keywords: {
                             type: "array",
                             items: { type: "string" },
+                            minItems: 2,
                             maxItems: 5,
                             description:
-                              "Up to five search words in the reference document language",
+                              "2 to 5 search words in the language of the reference document sections found, naming the subject of this entry",
                           },
                           effortDays: { type: ["number", "null"] },
                         },
@@ -139,6 +137,7 @@ export class AnthropicDraftingModel implements DraftingModel {
                           "category",
                           "content",
                           "citations",
+                          "keywords",
                           "effortDays",
                         ],
                         additionalProperties: false,
@@ -164,7 +163,7 @@ export class AnthropicDraftingModel implements DraftingModel {
         if (submit) {
           const input = record(submit.input);
           if (!Array.isArray(input.items)) throw new Error("invalid draft");
-          const items = input.items.map((item) => {
+          const parsedItems = input.items.map((item) => {
             const entry = record(item);
             if (!Array.isArray(entry.citations))
               throw new Error("invalid draft");
@@ -179,23 +178,25 @@ export class AnthropicDraftingModel implements DraftingModel {
                   : [];
               }),
             );
-            return proposal({
-              ...entry,
-              sectionIds: Object.keys(quotes),
-              quotes,
-            });
+            return {
+              item: proposal({
+                ...entry,
+                sectionIds: Object.keys(quotes),
+                quotes,
+              }),
+              keywords: Array.isArray(entry.keywords)
+                ? entry.keywords
+                    .filter(
+                      (keyword): keyword is string =>
+                        typeof keyword === "string",
+                    )
+                    .slice(0, 5)
+                : [],
+            };
           });
+          const items = parsedItems.map(({ item }) => item);
           if (!items.length) return { kind: "submit", items };
-          const keywords = input.items.map((item) => {
-            const entry = record(item);
-            return Array.isArray(entry.keywords)
-              ? entry.keywords
-                  .filter(
-                    (keyword): keyword is string => typeof keyword === "string",
-                  )
-                  .slice(0, 5)
-              : [];
-          });
+          const keywords = parsedItems.map(({ keywords }) => keywords);
           const selected = await selectDraftingCitations(
             items,
             keywords,
