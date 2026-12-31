@@ -237,7 +237,7 @@ export class AnthropicDraftingModel implements DraftingModel {
           );
           const checkResponse = await this.client.messages.create({
             model: request.model,
-            max_tokens: 4000,
+            max_tokens: 8000,
             system: CITATION_CHECK_SYSTEM_PROMPT,
             output_config: {
               format: { type: "json_schema", schema: checkSchema },

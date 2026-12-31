@@ -525,6 +525,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               checkSchema,
               "medium",
             ),
+            max_tokens: 8000,
           });
           const check = checkedDraft(firstCheck.reply, items, "Workers AI");
           const supported = new Map<number, string>();
