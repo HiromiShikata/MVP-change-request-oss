@@ -1,10 +1,77 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicDraftingModel } from "./anthropicDraftingModel";
 
 const noSectionSearch = async () => [];
+const section = {
+  id: "section-a",
+  documentTitle: "Specification",
+  documentKind: "specification" as const,
+  location: "1",
+  body: "The invoice address is displayed on the invoice.",
+};
 
 describe("AnthropicDraftingModel", () => {
+  it("propagates citation selection API errors unchanged", async () => {
+    const selectionError = new TypeError("Body has already been read");
+    let callCount = 0;
+    const fetch = vi.fn(async () => {
+      callCount += 1;
+      if (callCount === 1)
+        return Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "search",
+              name: "search_document_sections",
+              input: { query: "query" },
+            },
+          ],
+        });
+      return Response.json({
+        stop_reason: "tool_use",
+        content: [
+          {
+            type: "tool_use",
+            id: "submit",
+            name: "submit_draft",
+            input: {
+              items: [
+                {
+                  category: "requirement",
+                  content: "Requirement",
+                  citations: [],
+                  keywords: ["Requirement", "invoice"],
+                  effortDays: null,
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+    const model = new AnthropicDraftingModel("fake-key", fetch);
+    const session = model.startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      async () => [section],
+    );
+
+    const client = (model as unknown as { client: Anthropic }).client;
+    vi.spyOn(client.messages, "create").mockRejectedValue(selectionError);
+    await session.nextStep([]);
+    const actualError = await session
+      .nextStep([
+        {
+          callId: "search",
+          sections: [section],
+        },
+      ])
+      .catch((error: unknown) => error);
+    expect(actualError).toBe(selectionError);
+  });
+
   it("sends strict tools and maps search and submit tool calls", async () => {
     const calls: Request[] = [];
     const fetch = vi.fn(

@@ -59,4 +59,50 @@ describe("selectDraftingCitations", () => {
       sections: [section],
     });
   });
+
+  it("answers every item across multiple selection chunks", async () => {
+    const items = Array.from({ length: 4 }, (_, index) => ({
+      ...item,
+      content: `Change invoice field ${index}`,
+    }));
+    const sections = items.map((_, itemIndex) =>
+      Array.from({ length: 3 }, (_, sectionIndex) => ({
+        ...section,
+        id: `section-${itemIndex}-${sectionIndex}`,
+        body: "A large section body. ".repeat(120),
+      })),
+    );
+    const sectionSearch = async (query: string) => {
+      const itemIndex = Number(query.match(/topic\d+/)?.[0].slice(5));
+      return sections[itemIndex] ?? [];
+    };
+    const calls: number[][] = [];
+    const select = async (_system: string, user: string) => {
+      const payload = JSON.parse(user) as {
+        entries: { entry: number; candidates: string[] }[];
+      };
+      calls.push(payload.entries.map(({ entry }) => entry));
+      return {
+        selections: payload.entries.map(({ entry, candidates }) => ({
+          entry,
+          sectionId: candidates[0],
+        })),
+      };
+    };
+
+    const result = await selectDraftingCitations(
+      items,
+      items.map((_, index) => [`topic${index}`]),
+      sectionSearch,
+      select,
+    );
+
+    expect(calls.length).toBeGreaterThan(1);
+    expect(result.items).toEqual(
+      items.map((currentItem, index) => ({
+        ...currentItem,
+        sectionIds: [sections[index][0].id],
+      })),
+    );
+  });
 });
