@@ -1,0 +1,3 @@
+CREATE TABLE sso_configurations (tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), issuer TEXT NOT NULL, client_id TEXT NOT NULL, sealed_client_secret TEXT NOT NULL, allowed_email_domains TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), updated_at TEXT NOT NULL);
+CREATE TABLE user_sso_identities (tenant_id TEXT NOT NULL REFERENCES tenants(id), user_id TEXT NOT NULL REFERENCES users(id), issuer TEXT NOT NULL, subject TEXT NOT NULL, linked_at TEXT NOT NULL, PRIMARY KEY (issuer, subject), UNIQUE (user_id, issuer));
+CREATE TABLE sso_sign_in_attempts (state_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), nonce TEXT NOT NULL, code_verifier TEXT NOT NULL, expires_at TEXT NOT NULL, consumed_at TEXT, created_at TEXT NOT NULL);
