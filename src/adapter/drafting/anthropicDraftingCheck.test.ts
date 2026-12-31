@@ -41,12 +41,15 @@ function sessionWithCheckReply(reply: string) {
         content: [{ type: "text", text: reply }],
       }),
     );
-  return new AnthropicDraftingModel("fake-key", fetch).startSession({
-    model: "claude-test",
-    title: "Authentication",
-    body: "Keep the existing authentication method.",
-    systemLabel: null,
-  });
+  return new AnthropicDraftingModel("fake-key", fetch).startSession(
+    {
+      model: "claude-test",
+      title: "Authentication",
+      body: "Keep the existing authentication method.",
+      systemLabel: null,
+    },
+    noSectionSearch,
+  );
 }
 
 describe("Anthropic draft contradiction check", () => {
@@ -159,7 +162,9 @@ describe("Anthropic citation support check", () => {
     );
 
     await expect(session.nextStep([])).resolves.toMatchObject({
-      items: [{ sectionIds: [section.id], quotes: { [section.id]: section.body } }],
+      items: [
+        { sectionIds: [section.id], quotes: { [section.id]: section.body } },
+      ],
     });
     expect(queries).toHaveLength(1);
     expect(calls).toHaveLength(3);
@@ -195,14 +200,24 @@ describe("Anthropic citation support check", () => {
         Response.json({
           stop_reason: "end_turn",
           content: [
-            { type: "text", text: JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }) },
+            {
+              type: "text",
+              text: JSON.stringify({
+                selections: [{ entry: 0, sectionId: "none" }],
+              }),
+            },
           ],
         }),
       )
       .mockResolvedValueOnce(
         Response.json({
           stop_reason: "end_turn",
-          content: [{ type: "text", text: JSON.stringify({ contradicting: [], supported: [] }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ contradicting: [], supported: [] }),
+            },
+          ],
         }),
       );
     const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
@@ -235,7 +250,14 @@ describe("Anthropic citation support check", () => {
               id: "submit",
               name: "submit_draft",
               input: {
-                items: [{ category: "requirement", content: "Change the address", citations: [], effortDays: null }],
+                items: [
+                  {
+                    category: "requirement",
+                    content: "Change the address",
+                    citations: [],
+                    effortDays: null,
+                  },
+                ],
               },
             },
           ],
@@ -278,7 +300,14 @@ describe("Anthropic citation support check", () => {
               id: "submit",
               name: "submit_draft",
               input: {
-                items: [{ category: "requirement", content: "Change the address", citations: [], effortDays: null }],
+                items: [
+                  {
+                    category: "requirement",
+                    content: "Change the address",
+                    citations: [],
+                    effortDays: null,
+                  },
+                ],
               },
             },
           ],
@@ -287,19 +316,38 @@ describe("Anthropic citation support check", () => {
       .mockResolvedValueOnce(
         Response.json({
           stop_reason: "end_turn",
-          content: [{ type: "text", text: JSON.stringify({ selections: [{ entry: 0, sectionId: "outside" }] }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                selections: [{ entry: 0, sectionId: "outside" }],
+              }),
+            },
+          ],
         }),
       )
       .mockResolvedValueOnce(
         Response.json({
           stop_reason: "end_turn",
-          content: [{ type: "text", text: JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                selections: [{ entry: 0, sectionId: "none" }],
+              }),
+            },
+          ],
         }),
       )
       .mockResolvedValueOnce(
         Response.json({
           stop_reason: "end_turn",
-          content: [{ type: "text", text: JSON.stringify({ contradicting: [], supported: [] }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ contradicting: [], supported: [] }),
+            },
+          ],
         }),
       );
     const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
@@ -332,7 +380,14 @@ describe("Anthropic citation support check", () => {
               id: "submit",
               name: "submit_draft",
               input: {
-                items: [{ category: "requirement", content: "Change the address", citations: [], effortDays: null }],
+                items: [
+                  {
+                    category: "requirement",
+                    content: "Change the address",
+                    citations: [],
+                    effortDays: null,
+                  },
+                ],
               },
             },
           ],
@@ -341,7 +396,12 @@ describe("Anthropic citation support check", () => {
       .mockResolvedValueOnce(
         Response.json({
           stop_reason: "end_turn",
-          content: [{ type: "text", text: JSON.stringify({ contradicting: [], supported: [] }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ contradicting: [], supported: [] }),
+            },
+          ],
         }),
       );
     const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
@@ -349,7 +409,9 @@ describe("Anthropic citation support check", () => {
       noSectionSearch,
     );
 
-    await expect(session.nextStep([])).resolves.toMatchObject({ kind: "submit" });
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+    });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -410,12 +472,15 @@ describe("Anthropic citation support check", () => {
         });
       },
     );
-    const session = new AnthropicDraftingModel("fake-key", fetch).startSession({
-      model: "m",
-      title: "Authentication",
-      body: "Keep authentication",
-      systemLabel: null,
-    });
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      {
+        model: "m",
+        title: "Authentication",
+        body: "Keep authentication",
+        systemLabel: null,
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     const result = await session.nextStep([
       {

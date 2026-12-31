@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicDraftingModel } from "./anthropicDraftingModel";
 
+const noSectionSearch = async () => [];
+
 describe("AnthropicDraftingModel", () => {
   it("sends strict tools and maps search and submit tool calls", async () => {
     const calls: Request[] = [];
@@ -61,12 +63,15 @@ describe("AnthropicDraftingModel", () => {
       },
     );
     const model = new AnthropicDraftingModel("fake-anthropic-key", fetch);
-    const session = model.startSession({
-      model: "claude-test",
-      title: "依頼",
-      body: "本文",
-      systemLabel: null,
-    });
+    const session = model.startSession(
+      {
+        model: "claude-test",
+        title: "依頼",
+        body: "本文",
+        systemLabel: null,
+      },
+      noSectionSearch,
+    );
     const search = await session.nextStep([]);
     expect(search).toEqual({
       kind: "search",
@@ -161,12 +166,15 @@ describe("AnthropicDraftingModel", () => {
         });
       },
     );
-    const session = new AnthropicDraftingModel("fake-key", fetch).startSession({
-      model: "m",
-      title: "t",
-      body: "b",
-      systemLabel: null,
-    });
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      {
+        model: "m",
+        title: "t",
+        body: "b",
+        systemLabel: null,
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     expect(body.tools).toEqual(
       expect.arrayContaining([
@@ -293,7 +301,10 @@ describe("AnthropicDraftingModel", () => {
       const session = new AnthropicDraftingModel(
         "fake-key",
         fetch,
-      ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+      ).startSession(
+        { model: "m", title: "t", body: "b", systemLabel: null },
+        noSectionSearch,
+      );
       await session.nextStep([]);
       const result = await session.nextStep([
         {
@@ -364,12 +375,15 @@ describe("AnthropicDraftingModel", () => {
       },
     );
     const model = new AnthropicDraftingModel("fake-key", fetch);
-    const session = model.startSession({
-      model: "claude-test",
-      title: "title",
-      body: "body",
-      systemLabel: "system",
-    });
+    const session = model.startSession(
+      {
+        model: "claude-test",
+        title: "title",
+        body: "body",
+        systemLabel: "system",
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     await session.nextStep([
       { callId: "a", sections: [] },
@@ -398,7 +412,10 @@ describe("AnthropicDraftingModel", () => {
     const stopSession = new AnthropicDraftingModel(
       "fake-key",
       stopFetch,
-    ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+    ).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
     await expect(stopSession.nextStep([])).rejects.toThrow();
     const invalidFetch = vi.fn(async () =>
       Response.json({
@@ -416,7 +433,10 @@ describe("AnthropicDraftingModel", () => {
     const invalidSession = new AnthropicDraftingModel(
       "fake-key",
       invalidFetch,
-    ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+    ).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
     await expect(invalidSession.nextStep([])).rejects.toThrow();
 
     const invalidSearchFetch = vi.fn(async () =>
@@ -435,7 +455,10 @@ describe("AnthropicDraftingModel", () => {
     const invalidSearchSession = new AnthropicDraftingModel(
       "fake-key",
       invalidSearchFetch,
-    ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+    ).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
     await expect(invalidSearchSession.nextStep([])).rejects.toThrow();
   });
 });

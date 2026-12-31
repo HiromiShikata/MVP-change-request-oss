@@ -65,6 +65,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     const result = await session.nextStep([]);
     expect(result).toMatchObject({
@@ -91,7 +92,11 @@ describe("WorkersAiDraftingModel", () => {
       JSON.stringify({
         action: "submit",
         requirement: [
-          { content: "Show the address on the invoice", sectionIds: [], effortDays: null },
+          {
+            content: "Show the address on the invoice",
+            sectionIds: [],
+            effortDays: null,
+          },
         ],
       }),
       JSON.stringify({ selections: [{ entry: 0, sectionId: section.id }] }),
@@ -111,7 +116,9 @@ describe("WorkersAiDraftingModel", () => {
 
     await expect(session.nextStep([])).resolves.toMatchObject({
       kind: "submit",
-      items: [{ sectionIds: [section.id], quotes: { [section.id]: section.body } }],
+      items: [
+        { sectionIds: [section.id], quotes: { [section.id]: section.body } },
+      ],
     });
     expect(queries).toHaveLength(1);
     expect(calls).toHaveLength(3);
@@ -128,7 +135,9 @@ describe("WorkersAiDraftingModel", () => {
     const { ai } = scriptedAi([
       JSON.stringify({
         action: "submit",
-        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+        requirement: [
+          { content: "Change the address", sectionIds: [], effortDays: null },
+        ],
       }),
       JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }),
       JSON.stringify({ contradicting: [], supported: [] }),
@@ -154,7 +163,9 @@ describe("WorkersAiDraftingModel", () => {
     const { ai } = scriptedAi([
       JSON.stringify({
         action: "submit",
-        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+        requirement: [
+          { content: "Change the address", sectionIds: [], effortDays: null },
+        ],
       }),
       JSON.stringify({ selections: [] }),
       JSON.stringify({ selections: [] }),
@@ -180,9 +191,13 @@ describe("WorkersAiDraftingModel", () => {
     const { ai } = scriptedAi([
       JSON.stringify({
         action: "submit",
-        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+        requirement: [
+          { content: "Change the address", sectionIds: [], effortDays: null },
+        ],
       }),
-      JSON.stringify({ selections: [{ entry: 0, sectionId: "other-section" }] }),
+      JSON.stringify({
+        selections: [{ entry: 0, sectionId: "other-section" }],
+      }),
       JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }),
       JSON.stringify({ contradicting: [], supported: [] }),
     ]);
@@ -200,7 +215,9 @@ describe("WorkersAiDraftingModel", () => {
     const { ai, calls } = scriptedAi([
       JSON.stringify({
         action: "submit",
-        requirement: [{ content: "Change the address", sectionIds: [], effortDays: null }],
+        requirement: [
+          { content: "Change the address", sectionIds: [], effortDays: null },
+        ],
       }),
       JSON.stringify({ contradicting: [], supported: [] }),
     ]);
@@ -209,7 +226,9 @@ describe("WorkersAiDraftingModel", () => {
       noSectionSearch,
     );
 
-    await expect(session.nextStep([])).resolves.toMatchObject({ kind: "submit" });
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+    });
     expect(calls).toHaveLength(2);
   });
 
@@ -217,7 +236,9 @@ describe("WorkersAiDraftingModel", () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["test"]}',
     ]);
-    await new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch).nextStep([]);
+    await new WorkersAiDraftingModel(ai)
+      .startSession(request, noSectionSearch)
+      .nextStep([]);
     expect(calls[0].model).toBe("@cf/openai/gpt-oss-120b");
   });
 
@@ -227,6 +248,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
 
     await session.nextStep([]);
@@ -304,6 +326,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     await expect(
       session.nextStep([
@@ -333,10 +356,13 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"search","queries":["宛名"]}',
       '{"action":"submit","items":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
-      ...request,
-      body: "宛名の変更の要件 ".repeat(1000),
-    });
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      {
+        ...request,
+        body: "宛名の変更の要件 ".repeat(1000),
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     await session.nextStep([
       {
@@ -364,10 +390,13 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const prefix = `依頼タイトル: ${request.title}\n本文: `;
     const suffix = `\nシステム: ${request.systemLabel}`;
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
-      ...request,
-      body: "x".repeat(11500 - prefix.length - suffix.length),
-    });
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      {
+        ...request,
+        body: "x".repeat(11500 - prefix.length - suffix.length),
+      },
+      noSectionSearch,
+    );
 
     await session.nextStep([]);
     await session.nextStep([
@@ -405,10 +434,13 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"search","queries":["宛名"]}',
     ]);
     const body = "x".repeat(12000);
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
-      ...request,
-      body,
-    });
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      {
+        ...request,
+        body,
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     const messages = (calls[0].input as { messages: { content: string }[] })
       .messages;
@@ -487,7 +519,10 @@ describe("WorkersAiDraftingModel", () => {
         ],
       },
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
 
     await expect(session.nextStep([])).rejects.toThrow(
       "Workers AI stopped for length",
@@ -515,7 +550,10 @@ describe("WorkersAiDraftingModel", () => {
 
     for (const item of cases) {
       const { ai } = scriptedAiResults([item.result]);
-      const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+      const session = new WorkersAiDraftingModel(ai).startSession(
+        request,
+        noSectionSearch,
+      );
       await expect(session.nextStep([])).resolves.toEqual({
         kind: "submit",
         items: [],
@@ -527,6 +565,7 @@ describe("WorkersAiDraftingModel", () => {
     const { ai, calls } = scriptedAi(['{"action":"submit","items":[]}']);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
 
     await session.nextStep([]);
@@ -549,6 +588,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     const section = (id: string, marker: string) => ({
       id,
@@ -661,6 +701,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     const results = (turn: number) => [
       {
@@ -710,6 +751,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
 
     await session.nextStep([]);
@@ -794,6 +836,7 @@ describe("WorkersAiDraftingModel", () => {
       );
       const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
         request,
+        noSectionSearch,
       );
       if (item.checkReply !== undefined) {
         await session.nextStep([
@@ -855,6 +898,7 @@ describe("WorkersAiDraftingModel", () => {
       const { ai, calls } = scriptedAi([item.response, item.response]);
       const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
         request,
+        noSectionSearch,
       );
       expect(await session.nextStep([])).toEqual(item.expected);
       if (item.expected.kind === "search") {
@@ -895,7 +939,10 @@ describe("WorkersAiDraftingModel", () => {
     ];
     for (const reply of cases) {
       const { ai } = scriptedAi([reply]);
-      const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+      const session = new WorkersAiDraftingModel(ai).startSession(
+        request,
+        noSectionSearch,
+      );
       await expect(session.nextStep([])).rejects.toThrow();
     }
   });
@@ -907,6 +954,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     await session.nextStep([]);
     await session.nextStep([
@@ -940,6 +988,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     await expect(session.nextStep([])).resolves.toMatchObject({
       kind: "submit",
@@ -957,6 +1006,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
 
     await expect(session.nextStep([])).resolves.toMatchObject({
@@ -1004,6 +1054,7 @@ describe("WorkersAiDraftingModel", () => {
       const { ai, calls } = scriptedAi([submit, response]);
       const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
         request,
+        noSectionSearch,
       );
 
       await expect(
@@ -1115,7 +1166,10 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
 
     await expect(
       session.nextStep([
@@ -1146,7 +1200,10 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
 
     await expect(
       session.nextStep([
@@ -1196,7 +1253,10 @@ describe("WorkersAiDraftingModel", () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"要件","sectionIds":["s1"],"effortDays":null}]}';
     const { ai } = scriptedAi([submit, response]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
 
     await expect(
       session.nextStep([
@@ -1226,7 +1286,10 @@ describe("WorkersAiDraftingModel", () => {
         choices: [{ finish_reason: "length" }],
       },
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
 
     await expect(
       session.nextStep([
@@ -1254,6 +1317,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
 
     await session.nextStep([]);
@@ -1286,10 +1350,13 @@ describe("WorkersAiDraftingModel", () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"保護された本番ブランチへ直接送信しない","sectionIds":[],"effortDays":null},{"category":"requirement","content":"ブランチ保護を回避する","sectionIds":[],"effortDays":null}]}';
     const { ai } = scriptedAi([submit, '{"contradicting":[1],"supported":[]}']);
-    const session = new WorkersAiDraftingModel(ai).startSession({
-      ...request,
-      body: "保護された本番ブランチへ直接送信せず、ブランチ保護を維持してリリースしてください",
-    });
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      {
+        ...request,
+        body: "保護された本番ブランチへ直接送信せず、ブランチ保護を維持してリリースしてください",
+      },
+      noSectionSearch,
+    );
 
     await expect(session.nextStep([])).resolves.toEqual({
       kind: "submit",
@@ -1313,7 +1380,10 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
 
     await expect(
       session.nextStep([
@@ -1411,10 +1481,13 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai, "model-a").startSession({
-      ...request,
-      body: maximumLengthRequest,
-    });
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      {
+        ...request,
+        body: maximumLengthRequest,
+      },
+      noSectionSearch,
+    );
 
     await session.nextStep([]);
     expect(calls).toHaveLength(2);
@@ -1549,6 +1622,7 @@ describe("WorkersAiDraftingModel", () => {
     const { ai, calls } = scriptedAi([submit]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     await expect(session.nextStep([])).rejects.toThrow(
       "Workers AI draft is too large to check",
@@ -1562,6 +1636,7 @@ describe("WorkersAiDraftingModel", () => {
     const { ai } = scriptedAi([submit, '{"contradicting":[0],"supported":[]}']);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     await expect(session.nextStep([])).rejects.toThrow(
       "Workers AI drafted no item consistent with the request",
@@ -1610,7 +1685,10 @@ describe("WorkersAiDraftingModel", () => {
       submit,
       '{"contradicting":[],"supported":[]}',
     ]);
-    const session = new WorkersAiDraftingModel(ai).startSession(request, noSectionSearch);
+    const session = new WorkersAiDraftingModel(ai).startSession(
+      request,
+      noSectionSearch,
+    );
     await session.nextStep([]);
     expect(calls).toHaveLength(2);
     for (const call of calls) {
@@ -1698,6 +1776,7 @@ describe("WorkersAiDraftingModel", () => {
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
+      noSectionSearch,
     );
     const result = await session.nextStep([
       {

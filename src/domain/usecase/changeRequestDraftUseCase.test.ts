@@ -37,12 +37,16 @@ class ScriptedDraftingModel implements DraftingModel {
   public constructor(private readonly steps: DraftingStep[]) {}
   public startSession(
     request: {
-    model: string;
-    title: string;
-    body: string;
-    systemLabel: string | null;
+      model: string;
+      title: string;
+      body: string;
+      systemLabel: string | null;
     },
-    _sectionSearch: (text: string) => Promise<import("@/domain/usecase/adapter-interface/draftingModel").DraftingSection[]>,
+    _sectionSearch: (
+      text: string,
+    ) => Promise<
+      import("@/domain/usecase/adapter-interface/draftingModel").DraftingSection[]
+    >,
   ) {
     this.requests.push(request);
     let index = 0;
@@ -472,13 +476,30 @@ describe("change request draft use case", { timeout: 60000 }, () => {
     const model = new WorkersAiDraftingModel(
       {
         run: async (_model, input) => {
-          const messages = (input as { messages: { role: string; content: string }[] }).messages;
-          const systemPrompt = messages.find((message) => message.role === "system")?.content ?? "";
+          const messages = (
+            input as { messages: { role: string; content: string }[] }
+          ).messages;
+          const systemPrompt =
+            messages.find((message) => message.role === "system")?.content ??
+            "";
           calls.push(systemPrompt);
           if (systemPrompt.startsWith("You select citations"))
-            return { response: JSON.stringify({ selections: [{ entry: 0, sectionId: "item-search-document-section" }] }) };
+            return {
+              response: JSON.stringify({
+                selections: [
+                  { entry: 0, sectionId: "item-search-document-section" },
+                ],
+              }),
+            };
           if (systemPrompt.includes("You check drafted entries"))
-            return { response: JSON.stringify({ contradicting: [], supported: [{ pair: 0, quote: "The address must appear on the invoice." }] }) };
+            return {
+              response: JSON.stringify({
+                contradicting: [],
+                supported: [
+                  { pair: 0, quote: "The address must appear on the invoice." },
+                ],
+              }),
+            };
           return {
             response: JSON.stringify({
               action: "submit",
@@ -503,13 +524,17 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       changeRequestId: "request-a",
     });
 
-    expect(calls.some((prompt) => prompt.startsWith("You select citations"))).toBe(true);
+    expect(
+      calls.some((prompt) => prompt.startsWith("You select citations")),
+    ).toBe(true);
     const links = await harness.env.DB.prepare(
       "SELECT document_section_id AS sectionId FROM change_request_item_document_sections WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE change_request_id=?)",
     )
       .bind("request-a")
       .all<{ sectionId: string }>();
-    expect(links.results).toEqual([{ sectionId: "item-search-document-section" }]);
+    expect(links.results).toEqual([
+      { sectionId: "item-search-document-section" },
+    ]);
   });
 
   it("stores every category item in order and only supported citation links", async () => {
