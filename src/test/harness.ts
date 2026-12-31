@@ -75,6 +75,14 @@ async function resetDatabase(database: D1Database): Promise<void> {
   const statements = tables.results.flatMap((table) => {
     const quoted = `"${table.name.replaceAll('"', '""')}"`;
     const deleteRows = database.prepare(`DELETE FROM ${quoted}`);
+    if (table.name === "audit_logs") {
+      return [
+        database.prepare(
+          "INSERT OR IGNORE INTO audit_log_deletion_permits (tenant_id, granted_at) SELECT DISTINCT tenant_id, '1970-01-01T00:00:00.000Z' FROM audit_logs",
+        ),
+        deleteRows,
+      ];
+    }
     return table.sql?.includes("USING fts5")
       ? [
           deleteRows,

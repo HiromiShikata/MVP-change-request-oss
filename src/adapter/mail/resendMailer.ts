@@ -1,6 +1,11 @@
 import type { Mailer } from "../../domain/usecase/adapter-interface/mailer";
+import type { SignUpMailSender } from "./signUpMailHandler";
+import {
+  renderSignUpAlreadyRegisteredMail,
+  renderSignUpConfirmationMail,
+} from "./signUpMailText";
 
-export class ResendMailer implements Mailer {
+export class ResendMailer implements Mailer, SignUpMailSender {
   constructor(
     private readonly apiKey: string,
     private readonly from: string,
@@ -8,6 +13,20 @@ export class ResendMailer implements Mailer {
 
   isAvailable(): boolean {
     return true;
+  }
+
+  sendSignUpConfirmation(to: string, confirmationUrl: string): Promise<void> {
+    const mail = renderSignUpConfirmationMail(confirmationUrl);
+    return this.send(to, mail.subject, mail.text);
+  }
+
+  sendSignUpAlreadyRegistered(
+    to: string,
+    signInUrl: string,
+    passwordResetUrl: string,
+  ): Promise<void> {
+    const mail = renderSignUpAlreadyRegisteredMail(signInUrl, passwordResetUrl);
+    return this.send(to, mail.subject, mail.text);
   }
 
   sendUserInvitation(to: string, url: string): Promise<void> {

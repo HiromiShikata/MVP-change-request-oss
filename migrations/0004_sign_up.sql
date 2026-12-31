@@ -1,0 +1,5 @@
+CREATE TABLE sign_up_applications (id TEXT PRIMARY KEY, organization_name TEXT NOT NULL, owner_name TEXT NOT NULL, email TEXT NOT NULL, password_hash TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','confirmed')), token_hash TEXT NOT NULL UNIQUE, token_expires_at TEXT NOT NULL, created_at TEXT NOT NULL, confirmed_at TEXT);
+CREATE INDEX sign_up_applications_email_status_idx ON sign_up_applications(email, status);
+CREATE TABLE sign_up_application_consents (application_id TEXT NOT NULL REFERENCES sign_up_applications(id), document_kind TEXT NOT NULL CHECK(document_kind IN ('terms_of_service','privacy_policy')), document_version TEXT NOT NULL, consented_at TEXT NOT NULL, PRIMARY KEY(application_id, document_kind));
+CREATE TABLE user_consents (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), document_kind TEXT NOT NULL CHECK(document_kind IN ('terms_of_service','privacy_policy')), document_version TEXT NOT NULL, consented_at TEXT NOT NULL);
+CREATE INDEX user_consents_user_idx ON user_consents(user_id);

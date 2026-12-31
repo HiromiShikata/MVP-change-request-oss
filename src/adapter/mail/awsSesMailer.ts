@@ -1,7 +1,12 @@
 import type { Mailer } from "../../domain/usecase/adapter-interface/mailer";
 import { sendAwsSesEmail } from "./awsSesEmailSender";
+import type { SignUpMailSender } from "./signUpMailHandler";
+import {
+  renderSignUpAlreadyRegisteredMail,
+  renderSignUpConfirmationMail,
+} from "./signUpMailText";
 
-export class AwsSesMailer implements Mailer {
+export class AwsSesMailer implements Mailer, SignUpMailSender {
   constructor(
     private readonly region: string,
     private readonly accessKeyId: string,
@@ -11,6 +16,20 @@ export class AwsSesMailer implements Mailer {
 
   isAvailable(): boolean {
     return true;
+  }
+
+  sendSignUpConfirmation(to: string, confirmationUrl: string): Promise<void> {
+    const mail = renderSignUpConfirmationMail(confirmationUrl);
+    return this.send(to, mail.subject, mail.text);
+  }
+
+  sendSignUpAlreadyRegistered(
+    to: string,
+    signInUrl: string,
+    passwordResetUrl: string,
+  ): Promise<void> {
+    const mail = renderSignUpAlreadyRegisteredMail(signInUrl, passwordResetUrl);
+    return this.send(to, mail.subject, mail.text);
   }
 
   sendUserInvitation(to: string, url: string): Promise<void> {
