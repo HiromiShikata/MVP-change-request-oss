@@ -13,7 +13,8 @@ const draftItems = [
   },
   {
     category: "requirement",
-    content: "Remove the existing authentication method",
+    content:
+      "Keep the existing authentication method and remove its audit trail",
     citations: [],
     effortDays: null,
   },
@@ -55,7 +56,18 @@ function sessionWithCheckReply(reply: string) {
 describe("Anthropic draft contradiction check", () => {
   it("drops contradicting items and keeps the remaining items", async () => {
     const session = sessionWithCheckReply(
-      JSON.stringify({ contradicting: [1], supported: [] }),
+      JSON.stringify({
+        requestedOutcome: "Keep the existing authentication method.",
+        verdicts: [
+          { entry: 0, conflictingClause: "", contradicting: false },
+          {
+            entry: 1,
+            conflictingClause: "remove its audit trail",
+            contradicting: true,
+          },
+        ],
+        supported: [],
+      }),
     );
     await expect(session.nextStep([])).resolves.toEqual({
       kind: "submit",
@@ -78,7 +90,15 @@ describe("Anthropic draft contradiction check", () => {
 
   it("rejects a draft when every item contradicts the request", async () => {
     const session = sessionWithCheckReply(
-      JSON.stringify({ contradicting: [0, 1], supported: [] }),
+      JSON.stringify({
+        requestedOutcome: "Keep the existing authentication method.",
+        verdicts: [0, 1].map((entry) => ({
+          entry,
+          conflictingClause: "Remove the existing authentication method",
+          contradicting: true,
+        })),
+        supported: [],
+      }),
     );
     await expect(session.nextStep([])).rejects.toThrow(
       "no item consistent with the request",
@@ -139,7 +159,10 @@ describe("Anthropic citation support check", () => {
             {
               type: "text",
               text: JSON.stringify({
-                contradicting: [],
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  { entry: 0, conflictingClause: "", contradicting: false },
+                ],
                 supported: [{ pair: 0, quote: section.body }],
               }),
             },
@@ -215,7 +238,13 @@ describe("Anthropic citation support check", () => {
           content: [
             {
               type: "text",
-              text: JSON.stringify({ contradicting: [], supported: [] }),
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  { entry: 0, conflictingClause: "", contradicting: false },
+                ],
+                supported: [],
+              }),
             },
           ],
         }),
@@ -349,7 +378,13 @@ describe("Anthropic citation support check", () => {
           content: [
             {
               type: "text",
-              text: JSON.stringify({ contradicting: [], supported: [] }),
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  { entry: 0, conflictingClause: "", contradicting: false },
+                ],
+                supported: [],
+              }),
             },
           ],
         }),
@@ -403,7 +438,13 @@ describe("Anthropic citation support check", () => {
           content: [
             {
               type: "text",
-              text: JSON.stringify({ contradicting: [], supported: [] }),
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  { entry: 0, conflictingClause: "", contradicting: false },
+                ],
+                supported: [],
+              }),
             },
           ],
         }),
@@ -470,7 +511,13 @@ describe("Anthropic citation support check", () => {
           content: [
             {
               type: "text",
-              text: JSON.stringify({ contradicting: [], supported }),
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  { entry: 0, conflictingClause: "", contradicting: false },
+                ],
+                supported,
+              }),
             },
           ],
         });

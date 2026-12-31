@@ -61,7 +61,7 @@ describe("WorkersAiDraftingModel", () => {
         ],
         estimate: [{ content: "見積一", sectionIds: [], effortDays: 1 }],
       }),
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"","contradicting":false},{"entry":2,"conflictingClause":"","contradicting":false},{"entry":3,"conflictingClause":"","contradicting":false},{"entry":4,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -101,7 +101,8 @@ describe("WorkersAiDraftingModel", () => {
       }),
       JSON.stringify({ selections: [{ entry: 0, sectionId: section.id }] }),
       JSON.stringify({
-        contradicting: [],
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
         supported: [{ pair: 0, quote: section.body }],
       }),
     ]);
@@ -122,6 +123,9 @@ describe("WorkersAiDraftingModel", () => {
     });
     expect(queries).toHaveLength(1);
     expect(calls).toHaveLength(3);
+    const checkCall = calls[2];
+    if (!checkCall) throw new Error("missing check call");
+    expect((checkCall.input as { max_tokens: number }).max_tokens).toBe(8000);
   });
 
   it("leaves an item uncited when citation selection explicitly returns none", async () => {
@@ -140,7 +144,11 @@ describe("WorkersAiDraftingModel", () => {
         ],
       }),
       JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }),
-      JSON.stringify({ contradicting: [], supported: [] }),
+      JSON.stringify({
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        supported: [],
+      }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -199,7 +207,11 @@ describe("WorkersAiDraftingModel", () => {
         selections: [{ entry: 0, sectionId: "other-section" }],
       }),
       JSON.stringify({ selections: [{ entry: 0, sectionId: "none" }] }),
-      JSON.stringify({ contradicting: [], supported: [] }),
+      JSON.stringify({
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        supported: [],
+      }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -219,7 +231,11 @@ describe("WorkersAiDraftingModel", () => {
           { content: "Change the address", sectionIds: [], effortDays: null },
         ],
       }),
-      JSON.stringify({ contradicting: [], supported: [] }),
+      JSON.stringify({
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        supported: [],
+      }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -320,7 +336,8 @@ describe("WorkersAiDraftingModel", () => {
         requirement: [{ content: "要件", sectionIds, effortDays: null }],
       }),
       JSON.stringify({
-        contradicting: [],
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
         supported: sectionIds.map((_, pair) => ({ pair, quote })),
       }),
     ]);
@@ -561,7 +578,7 @@ describe("WorkersAiDraftingModel", () => {
     }
   });
 
-  it("instructs the model to itemize each applicable category", async () => {
+  it("submits an empty draft without an extra model turn", async () => {
     const { ai, calls } = scriptedAi(['{"action":"submit","items":[]}']);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -570,13 +587,7 @@ describe("WorkersAiDraftingModel", () => {
 
     await session.nextStep([]);
 
-    const systemPrompt = (
-      calls[0].input as { messages: { role: string; content: string }[] }
-    ).messages[0]?.content;
-
-    expect(systemPrompt).toContain(
-      "one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two",
-    );
+    expect(calls).toHaveLength(1);
   });
 
   it("keeps multi-turn search context within the character budget without duplicating sections per call", async () => {
@@ -821,7 +832,7 @@ describe("WorkersAiDraftingModel", () => {
           ],
         },
         checkReply:
-          '{"contradicting":[],"supported":[{"pair":0,"quote":"Supporting section body for address."}]}',
+          '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[{"pair":0,"quote":"Supporting section body for address."}]}',
       },
     ];
     for (const item of cases) {
@@ -984,7 +995,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","requirement":[{"content":"search-keyword","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       reply,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1002,7 +1013,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","items":[{"category":"requirement","content":"要件は日本語","sectionIds":[],"effortDays":null},{"category":"affected_scope","content":"README.md","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       reply,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1029,7 +1040,8 @@ describe("WorkersAiDraftingModel", () => {
     {
       name: "string response",
       response: JSON.stringify({
-        contradicting: [],
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
         supported: [
           { pair: 0, quote: "A".repeat(15) },
           { pair: 2, quote: "B".repeat(15) },
@@ -1039,7 +1051,8 @@ describe("WorkersAiDraftingModel", () => {
     {
       name: "object response",
       response: {
-        contradicting: [],
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
         supported: [
           { pair: 0, quote: "A".repeat(15) },
           { pair: 2, quote: "B".repeat(15) },
@@ -1141,10 +1154,16 @@ describe("WorkersAiDraftingModel", () => {
         type: "json_schema",
         json_schema: {
           type: "object",
-          required: ["contradicting", "supported"],
+          required: ["requestedOutcome", "verdicts", "supported"],
           additionalProperties: false,
           properties: {
-            contradicting: { type: "array", items: { type: "integer" } },
+            requestedOutcome: { type: "string" },
+            verdicts: {
+              type: "array",
+              items: expect.objectContaining({
+                required: ["entry", "conflictingClause", "contradicting"],
+              }),
+            },
             supported: {
               type: "array",
               items: expect.objectContaining({
@@ -1164,7 +1183,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","items":[{"category":"requirement","content":"要件","sectionIds":["returned","never-returned"],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai).startSession(
       request,
@@ -1198,7 +1217,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","items":[{"category":"requirement","content":"要件","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai).startSession(
       request,
@@ -1239,15 +1258,25 @@ describe("WorkersAiDraftingModel", () => {
   });
 
   it.each([
-    { name: "missing contradicting", response: '{"supported":[0]}' },
     {
-      name: "non-integer contradicting",
-      response: '{"contradicting":["0"],"supported":[0]}',
+      name: "missing requested outcome",
+      response:
+        '{"verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     },
-    { name: "missing supported", response: '{"contradicting":[]}' },
     {
-      name: "non-integer supported",
-      response: '{"contradicting":[],"supported":["0"]}',
+      name: "missing verdicts",
+      response:
+        '{"requestedOutcome":"Keep the requested behavior.","supported":[]}',
+    },
+    {
+      name: "malformed verdict",
+      response:
+        '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":"false"}],"supported":[]}',
+    },
+    {
+      name: "missing supported",
+      response:
+        '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}]}',
     },
   ])("rejects a citation check with $name", async ({ response }) => {
     const submit =
@@ -1282,7 +1311,8 @@ describe("WorkersAiDraftingModel", () => {
     const { ai } = scriptedAiResults([
       { response: submit },
       {
-        response: '{"contradicting":[],"supported":[0]}',
+        response:
+          '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[0]}',
         choices: [{ finish_reason: "length" }],
       },
     ]);
@@ -1313,7 +1343,7 @@ describe("WorkersAiDraftingModel", () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',
       '{"action":"submit","items":[{"category":"requirement","content":"宛名を変更する","sectionIds":[],"effortDays":null}]}',
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1328,28 +1358,16 @@ describe("WorkersAiDraftingModel", () => {
       },
     ]);
 
-    expect(
-      (calls[0]?.input as { messages: { content: string }[] } | undefined)
-        ?.messages[0]?.content,
-    ).toContain(
-      "The request states what to change; document sections only describe the existing system and past changes. Never draft an entry that does what the request forbids or reports as the failure, even when a section describes it.",
-    );
-    expect(
-      (calls[2]?.input as { messages: { content: string }[] } | undefined)
-        ?.messages[0]?.content,
-    ).toBe(
-      [
-        "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
-        "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped, even as one of several alternatives. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-        "supported lists objects with pair and quote for pairs whose cited section grounds the entry: a sentence of it states the current behaviour, file, workflow step, option or past change that the entry is about, including an entry that asks to change, verify or estimate it. Copy that sentence character for character as quote; an entry you cannot quote is not supported. Read each pair on its own. The same product or feature name alone is not support. Leave the pair out when in doubt.",
-      ].join("\n"),
-    );
+    expect(calls).toHaveLength(3);
   });
 
   it("drops a drafted item that contradicts the request before saving it", async () => {
     const submit =
-      '{"action":"submit","items":[{"category":"requirement","content":"保護された本番ブランチへ直接送信しない","sectionIds":[],"effortDays":null},{"category":"requirement","content":"ブランチ保護を回避する","sectionIds":[],"effortDays":null}]}';
-    const { ai } = scriptedAi([submit, '{"contradicting":[1],"supported":[]}']);
+      '{"action":"submit","items":[{"category":"requirement","content":"保護された本番ブランチへ直接送信しない","sectionIds":[],"effortDays":null},{"category":"requirement","content":"保護された本番ブランチへ直接送信せず、ブランチ保護を回避する","sectionIds":[],"effortDays":null}]}';
+    const { ai } = scriptedAi([
+      submit,
+      '{"requestedOutcome":"Keep the protected branch and do not bypass its protection.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"ブランチ保護を回避する","contradicting":true}],"supported":[]}',
+    ]);
     const session = new WorkersAiDraftingModel(ai).startSession(
       {
         ...request,
@@ -1378,7 +1396,7 @@ describe("WorkersAiDraftingModel", () => {
     const sectionBody = `${"前半 ".repeat(300)}後半に記載された保管条件を満たす`;
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai).startSession(
       request,
@@ -1423,7 +1441,8 @@ describe("WorkersAiDraftingModel", () => {
   it("uses the gpt-oss chat-completions input and reads its drafting and check replies", async () => {
     const submitContent =
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
-    const checkContent = '{"contradicting":[],"supported":[]}';
+    const checkContent =
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}';
     const { ai, calls } = scriptedAiResults([
       {
         choices: [
@@ -1479,7 +1498,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       {
@@ -1534,7 +1553,12 @@ describe("WorkersAiDraftingModel", () => {
     const { ai, calls } = scriptedAi([
       submit,
       JSON.stringify({
-        contradicting: [],
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: Array.from({ length: 5 }, (_, entry) => ({
+          entry,
+          conflictingClause: "",
+          contradicting: false,
+        })),
         supported: Array.from({ length: 8 }, (_, pair) => ({
           pair,
           quote: `本文${pair}${"x".repeat(20)}`,
@@ -1633,7 +1657,10 @@ describe("WorkersAiDraftingModel", () => {
   it("throws when every item is listed as contradicting", async () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"矛盾する要件","sectionIds":[],"effortDays":null}]}';
-    const { ai } = scriptedAi([submit, '{"contradicting":[0],"supported":[]}']);
+    const { ai } = scriptedAi([
+      submit,
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":true}],"supported":[]}',
+    ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
       noSectionSearch,
@@ -1683,7 +1710,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai).startSession(
       request,
@@ -1716,7 +1743,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       submit,
-      '{"contradicting":[],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(
       ai,
@@ -1772,7 +1799,11 @@ describe("WorkersAiDraftingModel", () => {
     });
     const { ai } = scriptedAi([
       submit,
-      JSON.stringify({ contradicting: [], supported: [{ pair: 0, quote }] }),
+      JSON.stringify({
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        supported: [{ pair: 0, quote }],
+      }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,

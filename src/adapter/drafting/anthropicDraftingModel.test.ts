@@ -84,7 +84,7 @@ describe("AnthropicDraftingModel", () => {
             content: [
               {
                 type: "text",
-                text: '{"contradicting":[],"supported":[{"pair":0,"quote":"A sufficiently long cited sentence."}]}',
+                text: '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[{"pair":0,"quote":"A sufficiently long cited sentence."}]}',
               },
             ],
           });
@@ -330,7 +330,10 @@ describe("AnthropicDraftingModel", () => {
               {
                 type: "text",
                 text: JSON.stringify({
-                  contradicting: [],
+                  requestedOutcome: "Keep the requested behavior.",
+                  verdicts: [
+                    { entry: 0, conflictingClause: "", contradicting: false },
+                  ],
                   supported: [{ pair: 0, quote }],
                 }),
               },
