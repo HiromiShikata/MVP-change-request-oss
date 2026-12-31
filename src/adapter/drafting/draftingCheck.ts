@@ -1,7 +1,7 @@
 export const CITATION_CHECK_SYSTEM_PROMPT = [
   "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
   "contradicting lists the entry numbers whose content says the opposite of the request, or proposes doing something the request forbids, excludes or reports as the failure to be stopped, even as one of several alternatives. Judge this from the request only, never from the sections. An entry that adds detail, paraphrases, or is not mentioned in the request is not contradicting.",
-  "supported lists objects with pair and quote for pairs whose cited section itself says what the entry says. Copy the sentence of the section that states the entry character for character as quote; an entry you cannot quote is not supported. Read each pair on its own. The same topic, feature, file or option name is not support, and neither is a record of a past change that does not say what the entry says. Leave the pair out when in doubt.",
+  "supported lists objects with pair and quote for pairs whose cited section grounds the entry: a sentence of it states the current behaviour, file, workflow step, option or past change that the entry is about, including an entry that asks to change, verify or estimate it. Copy that sentence character for character as quote; an entry you cannot quote is not supported. Read each pair on its own. The same product or feature name alone is not support. Leave the pair out when in doubt.",
 ].join("\n");
 
 export const supportedSchema = {
