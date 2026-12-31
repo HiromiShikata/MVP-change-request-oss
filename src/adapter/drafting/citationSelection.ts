@@ -8,8 +8,9 @@ type CitationSelectionItem = DraftingItemProposal & { keywords: string[] };
 export const CITATION_SELECTION_SYSTEM_PROMPT = [
   "You select citations",
   "Reply with exactly one JSON object and nothing else.",
-  'For every entry, select one candidate section id or explicitly select "none".',
-  "Select a section only when its body directly supports the entry. Do not select a merely related section.",
+  "Entries are Japanese draft items of a software change request; section bodies may be in another language.",
+  "For every entry, select the candidate section id whose body states the current behaviour, file, workflow step, option or past change that the entry is about, even when the entry asks to change or verify it.",
+  'Select "none" explicitly when no candidate body states anything about that subject; sharing only a product name is not enough.',
 ].join("\n");
 
 export const citationSelectionSchema = {
