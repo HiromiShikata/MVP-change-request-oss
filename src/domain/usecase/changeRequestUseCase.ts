@@ -684,12 +684,30 @@ export async function changeRequestDraftRun(
   if (request?.status !== "drafting") return;
   try {
     const tenant = await dependencies.tenants.findById(input.tenantId);
-    const session = dependencies.draftingModel.startSession({
-      model: tenant?.aiModel ?? "claude-sonnet-5-6",
-      title: request.title,
-      body: request.body,
-      systemLabel: request.systemName,
-    });
+    const citationSearchResults: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
+      [];
+    const session = dependencies.draftingModel.startSession(
+      {
+        model: tenant?.aiModel ?? "claude-sonnet-5-6",
+        title: request.title,
+        body: request.body,
+        systemLabel: request.systemName,
+      },
+      async (query) => {
+        const sections = await repository.sectionSearch(
+          {
+            tenantId: input.tenantId,
+            customerSystemId: request.customerSystemId,
+          },
+          query,
+        );
+        citationSearchResults.push({
+          callId: `citation-${citationSearchResults.length}`,
+          sections,
+        });
+        return sections;
+      },
+    );
     let results: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
       [];
     const allResults: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
@@ -719,11 +737,13 @@ export async function changeRequestDraftRun(
     }
     if (!submitted?.length) throw new Error("empty draft");
     const returned = new Set(
-      allResults.flatMap((result) =>
+      [...allResults, ...citationSearchResults].flatMap((result) =>
         result.sections.map((section) => section.id),
       ),
     );
-    const sections = allResults.flatMap((result) => result.sections);
+    const sections = [...allResults, ...citationSearchResults].flatMap(
+      (result) => result.sections,
+    );
     await repository.changeRequestReplaceItems(
       input.tenantId,
       input.changeRequestId,

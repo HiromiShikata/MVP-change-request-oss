@@ -14,6 +14,9 @@ export type DraftingSection = {
   location: string;
   body: string;
 };
+export type DraftingSectionSearch = (
+  text: string,
+) => Promise<DraftingSection[]>;
 export type DraftingSearchResult = {
   callId: string;
   sections: DraftingSection[];
@@ -32,5 +35,8 @@ export interface DraftingSession {
   nextStep(results: DraftingSearchResult[]): Promise<DraftingStep>;
 }
 export interface DraftingModel {
-  startSession(request: DraftingRequest): DraftingSession;
+  startSession(
+    request: DraftingRequest,
+    sectionSearch: DraftingSectionSearch,
+  ): DraftingSession;
 }
