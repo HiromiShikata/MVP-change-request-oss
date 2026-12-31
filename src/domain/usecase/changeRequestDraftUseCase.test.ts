@@ -384,7 +384,15 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             (input as { messages: { role: string; content: string }[] })
               .messages[0]?.content,
           ).includes("You check drafted entries")
-            ? { response: '{"contradicting":[],"supported":[]}' }
+            ? {
+                response: JSON.stringify({
+                  requestedOutcome: "Keep the requested behavior.",
+                  verdicts: [
+                    { entry: 0, conflictingClause: "", contradicting: false },
+                  ],
+                  supported: [],
+                }),
+              }
             : {
                 response: JSON.stringify({
                   action: "submit",
@@ -494,7 +502,10 @@ describe("change request draft use case", { timeout: 60000 }, () => {
           if (systemPrompt.includes("You check drafted entries"))
             return {
               response: JSON.stringify({
-                contradicting: [],
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  { entry: 0, conflictingClause: "", contradicting: false },
+                ],
                 supported: [
                   { pair: 0, quote: "The address must appear on the invoice." },
                 ],
@@ -557,7 +568,12 @@ describe("change request draft use case", { timeout: 60000 }, () => {
           )
             return {
               response: JSON.stringify({
-                contradicting: [],
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: Array.from({ length: 8 }, (_, entry) => ({
+                  entry,
+                  conflictingClause: "",
+                  contradicting: false,
+                })),
                 supported: [0, 2, 4, 6].map((pair) => ({
                   pair,
                   quote: "keyword supporting sentence",

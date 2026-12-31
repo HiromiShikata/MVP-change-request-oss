@@ -995,7 +995,7 @@ describe("WorkersAiDraftingModel", () => {
       '{"action":"submit","requirement":[{"content":"search-keyword","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
       reply,
-      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"","contradicting":false}],"supported":[]}',
+      '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[]}',
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
       request,
@@ -1041,7 +1041,10 @@ describe("WorkersAiDraftingModel", () => {
       name: "string response",
       response: JSON.stringify({
         requestedOutcome: "Keep the requested behavior.",
-        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        verdicts: [
+          { entry: 0, conflictingClause: "", contradicting: false },
+          { entry: 1, conflictingClause: "", contradicting: false },
+        ],
         supported: [
           { pair: 0, quote: "A".repeat(15) },
           { pair: 2, quote: "B".repeat(15) },
@@ -1052,7 +1055,10 @@ describe("WorkersAiDraftingModel", () => {
       name: "object response",
       response: {
         requestedOutcome: "Keep the requested behavior.",
-        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        verdicts: [
+          { entry: 0, conflictingClause: "", contradicting: false },
+          { entry: 1, conflictingClause: "", contradicting: false },
+        ],
         supported: [
           { pair: 0, quote: "A".repeat(15) },
           { pair: 2, quote: "B".repeat(15) },
@@ -1559,13 +1565,13 @@ describe("WorkersAiDraftingModel", () => {
           conflictingClause: "",
           contradicting: false,
         })),
-        supported: Array.from({ length: 8 }, (_, pair) => ({
+        supported: Array.from({ length: 7 }, (_, pair) => ({
           pair,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
       }),
       JSON.stringify({
-        supported: [8, 9].map((pair) => ({
+        supported: [7, 8, 9].map((pair) => ({
           pair,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
