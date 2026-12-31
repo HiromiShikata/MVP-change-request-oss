@@ -263,11 +263,15 @@ describe("Anthropic citation support check", () => {
           ],
         }),
       )
-      .mockResolvedValue(
-        Response.json({
-          stop_reason: "end_turn",
-          content: [{ type: "text", text: JSON.stringify({ selections: [] }) }],
-        }),
+      .mockImplementation(() =>
+        Promise.resolve(
+          Response.json({
+            stop_reason: "end_turn",
+            content: [
+              { type: "text", text: JSON.stringify({ selections: [] }) },
+            ],
+          }),
+        ),
       );
     const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
       { model: "m", title: "t", body: "b", systemLabel: null },
