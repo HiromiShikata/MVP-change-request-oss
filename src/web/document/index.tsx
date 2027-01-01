@@ -47,7 +47,6 @@ const kindLabels = {
   change_record: "改修履歴",
   public_notice: "公開情報",
 } as const;
-const PREVIEW_SECTION_COUNT = 10;
 
 function DocumentForm({
   systems,
@@ -159,15 +158,11 @@ export function DocumentDetail({
     return stopped ? "使用を停止しました" : "使用を再開しました";
   });
   const [selected, setSelected] = useState(document.customerSystemIds);
-  const [showAll, setShowAll] = useState(false);
   const sections = document.sections ?? [];
-  const targetIndex = sections.findIndex(
+  const citedSectionIsShown = sections.some(
     (section) => `section-${section.id}` === window.location.hash.slice(1),
   );
-  const visibleSections =
-    showAll || targetIndex >= PREVIEW_SECTION_COUNT
-      ? sections
-      : sections.slice(0, PREVIEW_SECTION_COUNT);
+  const [showAll, setShowAll] = useState(citedSectionIsShown);
   return (
     <section className="grid min-w-0 gap-5">
       <div className="grid min-w-0 gap-2">
@@ -236,32 +231,41 @@ export function DocumentDetail({
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-3">
         <h3 className="font-medium">本文</h3>
-        {document.ingestStatus === "failed" ? (
-          <p role="alert">{document.ingestError}</p>
-        ) : (
-          visibleSections.map((section) => (
-            <article
-              key={section.id}
-              id={`section-${section.id}`}
-              className="min-w-0 rounded-md border border-border p-3"
-            >
-              <h4 className="font-medium">
-                {sectionLocationText(section.location)}
-              </h4>
-              <MarkdownText source={section.body} />
-            </article>
-          ))
-        )}
         {document.ingestStatus === "succeeded" &&
-        visibleSections.length < sections.length ? (
+        !showAll &&
+        sections.length > 0 ? (
           <button
             type="button"
             className="w-fit rounded-md border border-border px-3 py-2 text-sm"
             onClick={() => setShowAll(true)}
           >
-            全文を表示（残り {sections.length - visibleSections.length} 件）
+            全文を表示
           </button>
         ) : null}
+        {document.ingestStatus === "failed" ? (
+          <p role="alert">{document.ingestError}</p>
+        ) : (
+          <div
+            className={
+              showAll
+                ? "grid min-w-0 gap-3"
+                : "grid min-w-0 gap-3 max-h-dvh overflow-hidden"
+            }
+          >
+            {sections.map((section) => (
+              <article
+                key={section.id}
+                id={`section-${section.id}`}
+                className="min-w-0 rounded-md border border-border p-3"
+              >
+                <h4 className="font-medium">
+                  {sectionLocationText(section.location)}
+                </h4>
+                <MarkdownText source={section.body} />
+              </article>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

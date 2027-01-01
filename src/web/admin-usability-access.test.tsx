@@ -183,10 +183,30 @@ describe("document detail", () => {
       />,
     );
 
-    expect(container.querySelectorAll("article")).toHaveLength(10);
-    fireEvent.click(screen.getByRole("button", { name: /全文を表示/ }));
+    const body = container.querySelector(".max-h-dvh");
+    expect(body).not.toBeNull();
+    expect(body?.querySelectorAll("article")).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: "全文を表示" }));
+    expect(container.querySelector(".max-h-dvh")).toBeNull();
     expect(container.querySelectorAll("article")).toHaveLength(12);
-    expect(screen.queryByRole("button", { name: /全文を表示/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全文を表示" })).toBeNull();
+  });
+
+  it("limits the first view by viewport height, not by section count", () => {
+    const { container } = render(
+      <DocumentDetail
+        document={{
+          ...baseDocument,
+          sections: [{ id: "section-only", location: "第1章", body: "Only." }],
+        }}
+        systems={[]}
+        reload={async () => undefined}
+        canManage={false}
+      />,
+    );
+
+    expect(container.querySelector(".max-h-dvh")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "全文を表示" })).not.toBeNull();
   });
 
   it("renders a cited section beyond the preview so the link opens it", () => {
@@ -204,6 +224,7 @@ describe("document detail", () => {
       />,
     );
 
+    expect(container.querySelector(".max-h-dvh")).toBeNull();
     expect(container.querySelectorAll("article")).toHaveLength(12);
     expect(container.querySelector("#section-section-11")).not.toBeNull();
   });
