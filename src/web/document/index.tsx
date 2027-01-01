@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { codePointLimitInputProps } from "@/web/shared/adapter/presentation/codePointLimitInputProps";
 import { AppLink } from "../shared/adapter/presentation/AppLink";
 import { CheckboxGroup } from "../shared/adapter/presentation/CheckboxGroup";
 import { DataState } from "../shared/adapter/presentation/DataState";
@@ -77,6 +78,7 @@ function DocumentForm({
           id="document-title"
           name="title"
           defaultValue={document?.title}
+          {...codePointLimitInputProps(200)}
           required
         />
       </div>
@@ -98,6 +100,7 @@ function DocumentForm({
           id="document-source"
           name="sourceUrl"
           type="url"
+          {...codePointLimitInputProps(200)}
           defaultValue={document?.sourceUrl ?? ""}
         />
       </div>

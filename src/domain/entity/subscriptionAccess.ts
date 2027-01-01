@@ -11,7 +11,11 @@ export type SubscriptionAccessDecision =
   | { allowed: true }
   | {
       allowed: false;
-      reason: "owner_only" | "subscription_inactive" | "data_export_expired";
+      reason:
+        | "owner_only"
+        | "contract_required"
+        | "subscription_inactive"
+        | "data_export_expired";
     };
 
 export function subscriptionAccessDecide(input: {
@@ -26,7 +30,11 @@ export function subscriptionAccessDecide(input: {
   ) {
     return { allowed: false, reason: "owner_only" };
   }
-  if (input.subscription === null) return { allowed: true };
+  if (input.subscription === null) {
+    return input.action === "use"
+      ? { allowed: false, reason: "contract_required" }
+      : { allowed: true };
+  }
   if (input.subscription.status === "active") {
     return { allowed: true };
   }

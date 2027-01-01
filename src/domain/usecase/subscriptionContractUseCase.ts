@@ -21,7 +21,7 @@ import type { SubscriptionBillingDependencies } from "./subscriptionBillingDepen
 
 export type TenantUsageGateDecision =
   | SubscriptionLimitDecision
-  | { allowed: false; reason: "subscription_inactive" };
+  | { allowed: false; reason: "contract_required" | "subscription_inactive" };
 
 export type SubscriptionCurrentPlan = {
   code: SubscriptionPlanCode;
@@ -46,18 +46,6 @@ export type SubscriptionCurrentContract =
       dataDeletedAt: string | null;
       dataDeletionDueAt: string | null;
     };
-
-function monthStartAt(now: Date): string {
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-  ).toISOString();
-}
-
-function nextMonthStartAt(now: Date): string {
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
-  ).toISOString();
-}
 
 function planDetails(code: SubscriptionPlanCode): SubscriptionCurrentPlan {
   const plan = SUBSCRIPTION_PLANS[code];
@@ -112,6 +100,21 @@ async function aiDraftsInContractPeriod(
   );
 }
 
+function tenantUseGateDecide(
+  subscription: Subscription,
+  now: Date,
+): TenantUsageGateDecision | null {
+  const access = subscriptionAccessDecide({
+    subscription,
+    isOwner: true,
+    action: "use",
+    now,
+  });
+  return access.allowed
+    ? null
+    : { allowed: false, reason: "subscription_inactive" };
+}
+
 export async function subscriptionUserAdditionCheck(
   dependencies: SubscriptionBillingDependencies,
   tenantId: string,
@@ -121,15 +124,10 @@ export async function subscriptionUserAdditionCheck(
     throw new DomainError("invalid", "追加する利用者数は 1 以上の整数です");
   const subscription =
     await dependencies.subscriptions.findByTenantId(tenantId);
-  const access = subscriptionAccessDecide({
-    subscription,
-    isOwner: true,
-    action: "use",
-    now: dependencies.now(),
-  });
-  if (!access.allowed)
-    return { allowed: false, reason: "subscription_inactive" };
-  if (subscription === null) return { allowed: true };
+  if (subscription === null)
+    return { allowed: false, reason: "contract_required" };
+  const refusal = tenantUseGateDecide(subscription, dependencies.now());
+  if (refusal !== null) return refusal;
   const currentUserCount = await dependencies.tenantUsage.countUsers(tenantId);
   return subscriptionUserAdditionDecide({
     subscription,
@@ -144,42 +142,13 @@ export async function subscriptionAiDraftStartCheck(
 ): Promise<TenantUsageGateDecision> {
   const subscription =
     await dependencies.subscriptions.findByTenantId(tenantId);
-  const access = subscriptionAccessDecide({
+  if (subscription === null)
+    return { allowed: false, reason: "contract_required" };
+  const refusal = tenantUseGateDecide(subscription, dependencies.now());
+  if (refusal !== null) return refusal;
+  const draftsInContractPeriod = await aiDraftsInContractPeriod(
+    dependencies,
     subscription,
-    isOwner: true,
-    action: "use",
-    now: dependencies.now(),
-  });
-  if (!access.allowed)
-    return { allowed: false, reason: "subscription_inactive" };
-  if (subscription !== null) {
-    const draftsInContractPeriod = await aiDraftsInContractPeriod(
-      dependencies,
-      subscription,
-    );
-    return subscriptionAiDraftDecide({ subscription, draftsInContractPeriod });
-  }
-  return tenantMonthlyUsageLimitDecide(dependencies, tenantId);
-}
-
-async function tenantMonthlyUsageLimitDecide(
-  dependencies: SubscriptionBillingDependencies,
-  tenantId: string,
-): Promise<TenantUsageGateDecision> {
-  const now = dependencies.now();
-  const tenant = await dependencies.tenants.findById(tenantId);
-  if (!tenant?.monthlyUsageLimit) return { allowed: true };
-  const limit = tenant.monthlyUsageLimit;
-  const count = await dependencies.tenantUsage.countAiDraftsSince(
-    tenantId,
-    monthStartAt(now),
   );
-  return count >= limit
-    ? {
-        allowed: false,
-        reason: "ai_draft_limit_reached",
-        limit,
-        resetsAt: nextMonthStartAt(now),
-      }
-    : { allowed: true };
+  return subscriptionAiDraftDecide({ subscription, draftsInContractPeriod });
 }

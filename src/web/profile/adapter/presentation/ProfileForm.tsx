@@ -31,7 +31,12 @@ export function ProfileForm({
         onSubmit={formSubmitHandler((data) => onSubmit(formText(data, "name")))}
       >
         <p className="text-sm break-all text-muted-foreground">{email}</p>
-        <FormField label="氏名" name="name" defaultValue={name} />
+        <FormField
+          label="氏名"
+          name="name"
+          defaultValue={name}
+          maxLength={200}
+        />
         <FormStatus failure={failure} message={message} />
         <Button type="submit" disabled={pending} className="justify-self-start">
           保存

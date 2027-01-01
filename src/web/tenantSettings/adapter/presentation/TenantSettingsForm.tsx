@@ -39,12 +39,18 @@ export function TenantSettingsForm({
         });
       })}
     >
-      <FormField label="テナント名" name="name" defaultValue={settings.name} />
+      <FormField
+        label="テナント名"
+        name="name"
+        defaultValue={settings.name}
+        maxLength={200}
+      />
       <FormField
         label="AI モデル"
         name="aiModel"
         defaultValue={settings.aiModel ?? ""}
         required={false}
+        maxLength={200}
       />
       <p className="text-sm text-muted-foreground">
         標準の設定（Workers AI）: この欄は使わず、標準のモデルを使います

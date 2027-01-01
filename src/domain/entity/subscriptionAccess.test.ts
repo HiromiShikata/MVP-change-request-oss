@@ -17,7 +17,7 @@ const subscription = (status: Subscription["status"]): Subscription => ({
 
 describe("subscription access", () => {
   it.each([
-    [null, "use", true],
+    [null, "use", false],
     [null, "manage_billing", true],
     [null, "export_data", true],
     ["active", "use", true],
@@ -42,6 +42,26 @@ describe("subscription access", () => {
       now: new Date("2026-12-01T00:00:00.000Z"),
     });
     expect(result.allowed).toBe(allowed);
+  });
+
+  it("gives a tenant without a contract a refusal reason apart from a suspended contract", () => {
+    const now = new Date("2026-12-01T00:00:00.000Z");
+    expect(
+      subscriptionAccessDecide({
+        subscription: null,
+        isOwner: true,
+        action: "use",
+        now,
+      }),
+    ).toEqual({ allowed: false, reason: "contract_required" });
+    expect(
+      subscriptionAccessDecide({
+        subscription: subscription("suspended"),
+        isOwner: true,
+        action: "use",
+        now,
+      }),
+    ).toEqual({ allowed: false, reason: "subscription_inactive" });
   });
 
   it.each([

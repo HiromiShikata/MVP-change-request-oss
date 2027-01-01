@@ -37,11 +37,13 @@ export function OrganizationForm({
           label="組織コード"
           name="code"
           defaultValue={organization?.code}
+          maxLength={200}
         />
         <FormField
           label="組織名"
           name="name"
           defaultValue={organization?.name}
+          maxLength={200}
         />
         <div className="flex gap-2">
           <Button type="submit" disabled={pending}>

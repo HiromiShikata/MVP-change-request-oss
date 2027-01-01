@@ -10,9 +10,8 @@
     "isolatedModules": true,
     "noUncheckedIndexedAccess": true,
     "types": ["@cloudflare/workers-types", "node"],
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
     "allowImportingTsExtensions": true
   },
