@@ -161,7 +161,7 @@ function organizationInput(body: Record<string, unknown>) {
   };
 }
 
-const PUBLIC_ROUTES: PublicRoute[] = [
+export const PUBLIC_ROUTES: PublicRoute[] = [
   {
     method: "GET",
     pattern: /^\/api\/health$/,
@@ -243,7 +243,7 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   },
 ];
 
-const PROTECTED_ROUTES: ProtectedRoute[] = [
+export const PROTECTED_ROUTES: ProtectedRoute[] = [
   {
     method: "POST",
     pattern: /^\/api\/auth\/logout$/,
