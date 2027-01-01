@@ -1,5 +1,9 @@
 import { DomainError } from "../entity/domainError";
 import {
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
+import {
   DAY_MILLISECONDS,
   sha256Hex,
   timeAfter,
@@ -67,6 +71,7 @@ export async function userInvitationAccept(
   if (!name) {
     throw new DomainError("invalid", "氏名を入力してください");
   }
+  requireTextWithinLimit("氏名", name, ONE_LINE_TEXT_MAX_LENGTH);
   userPasswordValidate(input.password);
   const now = dependencies.now().toISOString();
   const accepted = await dependencies.userInvitations.accept({

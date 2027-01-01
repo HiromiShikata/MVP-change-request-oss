@@ -5,6 +5,10 @@ import {
 } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
 import type { Tenant, TenantStatus, TenantSummary } from "../entity/tenant";
+import {
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
 import { userEmailIsValid, userEmailNormalize } from "../entity/user";
 import type { Dependencies } from "./dependencies";
 import {
@@ -36,9 +40,16 @@ export async function tenantCreate(
   const name = input.name.trim();
   const ownerName = input.ownerName.trim();
   const ownerEmail = userEmailNormalize(input.ownerEmail);
+  requireTextWithinLimit(
+    "メールアドレス",
+    ownerEmail,
+    ONE_LINE_TEXT_MAX_LENGTH,
+  );
   if (!name || !ownerName || !userEmailIsValid(ownerEmail)) {
     throw new DomainError("invalid", "入力内容を確認してください");
   }
+  requireTextWithinLimit("テナント名", name, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("担当者名", ownerName, ONE_LINE_TEXT_MAX_LENGTH);
   if (await dependencies.users.findByEmail(ownerEmail)) {
     throw new DomainError("conflict", "このメールアドレスは登録されています");
   }
@@ -109,13 +120,16 @@ export async function tenantSettingsUpdate(
 ): Promise<TenantSettings> {
   const manager = actorRequirePermission(actor, "tenant_settings");
   const name = input.name.trim();
+  const aiModel = input.aiModel?.trim() || null;
   const limit = input.monthlyUsageLimit;
   if (!name || (limit !== null && (!Number.isInteger(limit) || limit < 0))) {
     throw new DomainError("invalid", "入力内容を確認してください");
   }
+  requireTextWithinLimit("テナント名", name, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("AI モデル", aiModel, ONE_LINE_TEXT_MAX_LENGTH);
   await dependencies.tenants.updateSettings(manager.tenantId, {
     name,
-    aiModel: input.aiModel?.trim() || null,
+    aiModel,
     monthlyUsageLimit: limit,
   });
   return tenantSettingsOf(dependencies, manager.tenantId);

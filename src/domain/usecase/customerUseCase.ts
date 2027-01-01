@@ -4,16 +4,20 @@ import {
   actorRequireTenant,
 } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
+import {
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
 import type { CustomerPermissionScope } from "./adapter-interface/repository/customerSystemRepository";
 import type { Dependencies } from "./dependencies";
 
 const repository = (dependencies: Dependencies) => dependencies.customerSystems;
 const allowedScopes = (actor: Actor, scopes: CustomerPermissionScope[]) =>
   actor.isOwner ? scopes : scopes;
-function requireFilledName(name: string): string {
+function requireFilledName(name: string, label: string): string {
   if (name.trim() === "")
     throw new DomainError("invalid", "入力内容を確認してください");
-  return name;
+  return requireTextWithinLimit(label, name, ONE_LINE_TEXT_MAX_LENGTH);
 }
 export async function customerList(dependencies: Dependencies, actor: Actor) {
   const tenant =
@@ -38,7 +42,7 @@ export async function customerCreate(
   input: { name: string; status?: "active" | "inactive" },
 ) {
   const tenant = actorRequirePermission(actor, "customer_management");
-  const name = requireFilledName(input.name);
+  const name = requireFilledName(input.name, "顧客名");
   try {
     return await repository(dependencies).createCustomer(
       tenant.tenantId,
@@ -86,7 +90,7 @@ export async function customerUpdate(
     const result = await repository(dependencies).updateCustomer(
       tenant.tenantId,
       id,
-      requireFilledName(input.name),
+      requireFilledName(input.name, "顧客名"),
       input.status,
     );
     if (!result) throw new DomainError("not_found", "顧客が見つかりません");
@@ -117,9 +121,9 @@ export async function systemCreate(
   return repository(dependencies).createSystem(
     tenant.tenantId,
     customerId,
-    requireFilledName(input.name),
-    input.product,
-    input.version,
+    requireFilledName(input.name, "システム名"),
+    requireTextWithinLimit("製品名", input.product, ONE_LINE_TEXT_MAX_LENGTH),
+    requireTextWithinLimit("版", input.version, ONE_LINE_TEXT_MAX_LENGTH),
   );
 }
 export async function systemUpdate(
@@ -140,9 +144,9 @@ export async function systemUpdate(
   const result = await repository(dependencies).updateSystem(
     tenant.tenantId,
     systemId,
-    requireFilledName(input.name),
-    input.product,
-    input.version,
+    requireFilledName(input.name, "システム名"),
+    requireTextWithinLimit("製品名", input.product, ONE_LINE_TEXT_MAX_LENGTH),
+    requireTextWithinLimit("版", input.version, ONE_LINE_TEXT_MAX_LENGTH),
   );
   if (!result) throw new DomainError("not_found", "システムが見つかりません");
   return result;

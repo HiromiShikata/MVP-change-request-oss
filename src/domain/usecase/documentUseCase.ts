@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { extractText, getDocumentProxy } from "unpdf";
 import { type Actor, actorRequirePermission } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
+import {
+  LONG_TEXT_MAX_LENGTH,
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
 import type { DocumentKind } from "./adapter-interface/draftingModel";
 import type { DocumentRepository } from "./adapter-interface/repository/documentRepository";
 import type { Dependencies } from "./dependencies";
@@ -103,6 +108,8 @@ export async function documentCreate(
   const tenant = actorRequirePermission(actor, "document_management");
   if (!DOCUMENT_KINDS.includes(input.kind))
     throw new DomainError("invalid", "資料の種類を指定してください");
+  requireTextWithinLimit("資料の題名", input.title, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("出典 URL", input.sourceUrl, ONE_LINE_TEXT_MAX_LENGTH);
   const storageBytes = new Uint8Array(input.bytes);
   if (input.sourceUrl && !/^https?:\/\//i.test(input.sourceUrl))
     throw new DomainError("invalid", "出典 URL が不正です");
@@ -147,6 +154,11 @@ export async function documentCreate(
     ingestStatus = "failed";
     ingestError = "ファイルを読み込めません";
   }
+  requireTextWithinLimit(
+    "資料の本文",
+    sections.map((section) => section.body).join(""),
+    LONG_TEXT_MAX_LENGTH,
+  );
   const id = crypto.randomUUID();
   await dependencies.files.put(
     `documents/${tenant.tenantId}/${id}`,

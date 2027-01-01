@@ -5,6 +5,11 @@ import {
   actorRequireTenant,
 } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
+import {
+  LONG_TEXT_MAX_LENGTH,
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
 import type { DocumentKind } from "./adapter-interface/draftingModel";
 import type { ChangeRequestRepository } from "./adapter-interface/repository/changeRequestRepository";
 import type { Dependencies } from "./dependencies";
@@ -341,6 +346,8 @@ export async function changeRequestCreate(
     !input.body.trim()
   )
     throw new DomainError("invalid", "入力内容を確認してください");
+  requireTextWithinLimit("題名", input.title, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("本文", input.body, LONG_TEXT_MAX_LENGTH);
   if (!input.customerSystemId && !actor.isOwner)
     throw new DomainError("forbidden", "顧客を指定してください");
   if (input.customerSystemId) {
@@ -553,6 +560,7 @@ export async function changeRequestEditItem(
   const tenant = tenantFor(actor, ["draft_review"]);
   if (!content.trim())
     throw new DomainError("invalid", "内容を入力してください");
+  requireTextWithinLimit("項目の本文", content, LONG_TEXT_MAX_LENGTH);
   const item = await repository(dependencies).changeRequestUpdateItemContent(
     tenant.tenantId,
     id,
@@ -724,6 +732,8 @@ export async function changeRequestDraftRun(
       ),
     );
     const sections = allResults.flatMap((result) => result.sections);
+    for (const item of submitted)
+      requireTextWithinLimit("項目の本文", item.content, LONG_TEXT_MAX_LENGTH);
     await repository.changeRequestReplaceItems(
       input.tenantId,
       input.changeRequestId,

@@ -2,6 +2,11 @@ import { useRef, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  LONG_TEXT_MAX_LENGTH,
+  textLimitError,
+} from "@/domain/entity/textLimit";
+import { codePointLimitInputProps } from "@/web/shared/adapter/presentation/codePointLimitInputProps";
 import { FormStatus } from "../../../shared/adapter/presentation/FormStatus";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
 import type { FormFailure } from "../../../shared/domain/types";
@@ -117,6 +122,15 @@ function ItemCard({
   );
   const effortSaves = useRef<Promise<void>>(Promise.resolve());
   const effortEditable = effortVisible && item.reviewStatus !== "confirmed";
+  const saveContent = async () => {
+    const lengthError = textLimitError(
+      "項目の本文",
+      content,
+      LONG_TEXT_MAX_LENGTH,
+    );
+    if (lengthError !== null) throw new Error(lengthError);
+    await onItemEdit(item.id, content);
+  };
   const submit = async (action: () => Promise<void>, closeEditor = false) => {
     setPending(true);
     setFailure(null);
@@ -164,15 +178,14 @@ function ItemCard({
         <>
           <Textarea
             value={content}
+            {...codePointLimitInputProps(50000)}
             onChange={(event) => setContent(event.target.value)}
           />
           <button
             type="button"
             className="w-fit rounded-md border border-border px-3 py-1 text-sm"
             disabled={pending}
-            onClick={() =>
-              void submit(() => onItemEdit(item.id, content), true)
-            }
+            onClick={() => void submit(saveContent, true)}
           >
             保存
           </button>
