@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { extractText, getDocumentProxy } from "unpdf";
 import { type Actor, actorRequirePermission } from "../entity/actor";
+import { documentFileKey } from "../entity/documentFileKey";
 import { DomainError } from "../entity/domainError";
 import {
   LONG_TEXT_MAX_LENGTH,
@@ -161,7 +162,7 @@ export async function documentCreate(
   );
   const id = crypto.randomUUID();
   await dependencies.files.put(
-    `documents/${tenant.tenantId}/${id}`,
+    documentFileKey(tenant.tenantId, id),
     input.bytes,
   );
   return repository(dependencies).create({
