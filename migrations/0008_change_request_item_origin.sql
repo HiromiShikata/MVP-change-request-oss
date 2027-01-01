@@ -1,1 +1,1 @@
-ALTER TABLE change_request_items ADD COLUMN origin TEXT NOT NULL DEFAULT 'ai' CHECK(origin IN ('ai','manual'));
+CREATE TABLE change_request_manual_items (tenant_id TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY (tenant_id, item_id));

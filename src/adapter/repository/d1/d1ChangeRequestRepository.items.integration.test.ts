@@ -63,6 +63,31 @@ describe("D1 change request items by origin", { timeout: 60000 }, () => {
     ]);
   });
 
+  it("reads an old positional item insert as an AI item after migration 0008", async () => {
+    await harness.env.DB.prepare(
+      "INSERT INTO change_request_items VALUES(?,?,?,?,?,?,?,?)",
+    )
+      .bind(
+        "old-item",
+        tenantA,
+        requestId,
+        0,
+        "requirement",
+        "Old AI requirement",
+        "unreviewed",
+        null,
+      )
+      .run();
+
+    await expect(itemsOf()).resolves.toEqual([
+      expect.objectContaining({
+        id: "old-item",
+        content: "Old AI requirement",
+        origin: "ai",
+      }),
+    ]);
+  });
+
   it("keeps manual and confirmed items when the draft is created again", async () => {
     const manual = await repository.changeRequestAddItem(tenantA, requestId, {
       category: "test_viewpoint",
