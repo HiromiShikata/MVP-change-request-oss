@@ -386,6 +386,66 @@ describe("change request draft use case", { timeout: 60000 }, () => {
     },
   );
 
+  it("keeps a drafted item whose content is exactly 50,000 characters", async () => {
+    await seedRequest("request-a", "system-a");
+    const model = new ScriptedDraftingModel([
+      {
+        kind: "submit",
+        items: [
+          {
+            category: "estimate",
+            content: "あ".repeat(50000),
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      },
+    ]);
+    await changeRequestDraftRun(dependencies(model), {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+    const status = await harness.env.DB.prepare(
+      "SELECT status FROM change_requests WHERE id=?",
+    )
+      .bind("request-a")
+      .first<{ status: string }>();
+    expect(status?.status).toBe("reviewing");
+  });
+
+  it("rejects a drafted item over 50,000 characters and stores no items", async () => {
+    await seedRequest("request-a", "system-a");
+    const model = new ScriptedDraftingModel([
+      {
+        kind: "submit",
+        items: [
+          {
+            category: "estimate",
+            content: "あ".repeat(50001),
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      },
+    ]);
+    await changeRequestDraftRun(dependencies(model), {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+    const status = await harness.env.DB.prepare(
+      "SELECT status FROM change_requests WHERE id=?",
+    )
+      .bind("request-a")
+      .first<{ status: string }>();
+    expect(status?.status).toBe("draft_failed");
+    const items = await harness.env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM change_request_items WHERE change_request_id=?",
+    )
+      .bind("request-a")
+      .first<{ count: number }>();
+    expect(items?.count).toBe(0);
+  });
+
   it("does nothing for a non-drafting request", async () => {
     await seedRequest("request-a", "system-a", "reviewing");
     const model = new ScriptedDraftingModel([{ kind: "submit", items: [] }]);
