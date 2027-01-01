@@ -63,7 +63,7 @@ describe("D1 change request items by origin", { timeout: 60000 }, () => {
     ]);
   });
 
-  it("reads an old positional item insert as an AI item after migration 0008", async () => {
+  it("reads an old positional item insert as an AI item after migration 0009", async () => {
     await harness.env.DB.prepare(
       "INSERT INTO change_request_items VALUES(?,?,?,?,?,?,?,?)",
     )
