@@ -209,6 +209,24 @@ describe("document detail", () => {
     expect(screen.getByRole("button", { name: "全文を表示" })).not.toBeNull();
   });
 
+  it("places the full-text button below the preview body", () => {
+    const { container } = render(
+      <DocumentDetail
+        document={{ ...baseDocument, sections: longSections }}
+        systems={[]}
+        reload={async () => undefined}
+        canManage={false}
+      />,
+    );
+
+    const body = container.querySelector(".max-h-dvh");
+    const button = screen.getByRole("button", { name: "全文を表示" });
+    expect(body).not.toBeNull();
+    expect(
+      body?.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("renders a cited section beyond the preview so the link opens it", () => {
     window.history.replaceState(
       null,

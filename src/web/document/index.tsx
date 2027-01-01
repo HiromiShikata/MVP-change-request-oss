@@ -232,17 +232,6 @@ export function DocumentDetail({
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-3">
         <h3 className="font-medium">本文</h3>
-        {document.ingestStatus === "succeeded" &&
-        !bodyIsExpanded &&
-        sections.length > 0 ? (
-          <button
-            type="button"
-            className="w-fit rounded-md border border-border px-3 py-2 text-sm"
-            onClick={() => setShowAll(true)}
-          >
-            全文を表示
-          </button>
-        ) : null}
         {document.ingestStatus === "failed" ? (
           <p role="alert">{document.ingestError}</p>
         ) : (
@@ -267,6 +256,17 @@ export function DocumentDetail({
             ))}
           </div>
         )}
+        {document.ingestStatus === "succeeded" &&
+        !bodyIsExpanded &&
+        sections.length > 0 ? (
+          <button
+            type="button"
+            className="w-fit rounded-md border border-border px-3 py-2 text-sm"
+            onClick={() => setShowAll(true)}
+          >
+            全文を表示
+          </button>
+        ) : null}
       </div>
     </section>
   );
