@@ -32,12 +32,12 @@ async function countRows(
   return Number(result?.count ?? 0);
 }
 
-describe("D1R2TenantDataExporter", { timeout: 180000 }, () => {
+describe("D1R2TenantDataExporter", { timeout: 60000 }, () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
     harness = await createTestHarness();
-  }, 180000);
+  }, 60000);
 
   beforeEach(async () => {
     await harness.reset();
@@ -53,7 +53,7 @@ describe("D1R2TenantDataExporter", { timeout: 180000 }, () => {
       betaTenantId,
       "beta",
     );
-  }, 180000);
+  }, 60000);
 
   afterAll(async () => harness.close());
 
@@ -148,7 +148,7 @@ describe("D1R2TenantDataExporter", { timeout: 180000 }, () => {
   });
 
   it("exports rows beyond one page without losing or repeating any", {
-    timeout: 180000,
+    timeout: 60000,
   }, async () => {
     const extra = Array.from({ length: 501 }, (_value, index) => index);
     await harness.env.DB.batch(
