@@ -157,6 +157,7 @@ export async function userInvite(
   userInvitationRequireMailer(dependencies);
   const email = userEmailNormalize(input.email);
   const name = input.name.trim();
+  requireTextWithinLimit("メールアドレス", email, ONE_LINE_TEXT_MAX_LENGTH);
   if (!userEmailIsValid(email) || !name) {
     throw new DomainError("invalid", "氏名とメールアドレスを入力してください");
   }

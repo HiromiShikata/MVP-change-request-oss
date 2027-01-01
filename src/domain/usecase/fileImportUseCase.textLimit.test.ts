@@ -54,6 +54,12 @@ describe("CSV import length limits", () => {
       "組織コードは200文字以内で入力してください",
     ],
     [
+      "user email over 200 characters",
+      "users",
+      `email,name,organization_code\n${"a".repeat(190)}@example.com,Name,\n`,
+      "メールアドレスは200文字以内で入力してください",
+    ],
+    [
       "user name over 200 characters",
       "users",
       `email,name,organization_code\nuser@example.com,${"a".repeat(201)},\n`,

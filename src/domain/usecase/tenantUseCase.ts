@@ -40,6 +40,11 @@ export async function tenantCreate(
   const name = input.name.trim();
   const ownerName = input.ownerName.trim();
   const ownerEmail = userEmailNormalize(input.ownerEmail);
+  requireTextWithinLimit(
+    "メールアドレス",
+    ownerEmail,
+    ONE_LINE_TEXT_MAX_LENGTH,
+  );
   if (!name || !ownerName || !userEmailIsValid(ownerEmail)) {
     throw new DomainError("invalid", "入力内容を確認してください");
   }

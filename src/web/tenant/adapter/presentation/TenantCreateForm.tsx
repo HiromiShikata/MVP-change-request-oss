@@ -40,6 +40,7 @@ export function TenantCreateForm({
         label="Owner のメールアドレス"
         name="ownerEmail"
         type="email"
+        maxLength={200}
       />
       <FormStatus failure={failure} />
       <Button type="submit" disabled={pending} className="justify-self-start">

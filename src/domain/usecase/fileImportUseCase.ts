@@ -109,6 +109,15 @@ async function fileImportUsers(
     const email = userEmailNormalize(rawEmail);
     const fail = (message: string) =>
       errors.push({ line: record.line, message });
+    const emailError = textLimitError(
+      "メールアドレス",
+      email,
+      ONE_LINE_TEXT_MAX_LENGTH,
+    );
+    if (emailError !== null) {
+      fail(emailError);
+      continue;
+    }
     if (!userEmailIsValid(email) || !name || record.cells.length !== 3) {
       fail("email と name が必要です");
       continue;

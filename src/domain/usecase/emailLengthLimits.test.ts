@@ -48,13 +48,16 @@ describe("email length limit", () => {
           ownerEmail: overLongEmail,
         }),
     ],
-  ])("rejects a 202-character %s address with a message naming the field and limit", async (_label, run) => {
-    const error = await run().then(
-      () => undefined,
-      (rejected: unknown) => rejected,
-    );
-    expect(error).toBeInstanceOf(DomainError);
-    expect((error as DomainError).kind).toBe("invalid");
-    expect((error as DomainError).message).toBe(message);
-  });
+  ])(
+    "rejects a 202-character %s address with a message naming the field and limit",
+    async (_label, run) => {
+      const error = await run().then(
+        () => undefined,
+        (rejected: unknown) => rejected,
+      );
+      expect(error).toBeInstanceOf(DomainError);
+      expect((error as DomainError).kind).toBe("invalid");
+      expect((error as DomainError).message).toBe(message);
+    },
+  );
 });
