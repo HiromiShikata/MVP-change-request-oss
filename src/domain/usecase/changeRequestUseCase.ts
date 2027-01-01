@@ -732,6 +732,8 @@ export async function changeRequestDraftRun(
       ),
     );
     const sections = allResults.flatMap((result) => result.sections);
+    for (const item of submitted)
+      requireTextWithinLimit("項目の本文", item.content, LONG_TEXT_MAX_LENGTH);
     await repository.changeRequestReplaceItems(
       input.tenantId,
       input.changeRequestId,

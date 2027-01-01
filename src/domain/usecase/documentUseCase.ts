@@ -3,6 +3,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { type Actor, actorRequirePermission } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
 import {
+  LONG_TEXT_MAX_LENGTH,
   ONE_LINE_TEXT_MAX_LENGTH,
   requireTextWithinLimit,
 } from "../entity/textLimit";
@@ -153,6 +154,11 @@ export async function documentCreate(
     ingestStatus = "failed";
     ingestError = "ファイルを読み込めません";
   }
+  requireTextWithinLimit(
+    "資料の本文",
+    sections.map((section) => section.body).join(""),
+    LONG_TEXT_MAX_LENGTH,
+  );
   const id = crypto.randomUUID();
   await dependencies.files.put(
     `documents/${tenant.tenantId}/${id}`,
