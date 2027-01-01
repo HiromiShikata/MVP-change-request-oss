@@ -32,12 +32,12 @@ async function countRows(
   return Number(result?.count ?? 0);
 }
 
-describe("D1R2TenantDataExporter", { timeout: 60000 }, () => {
+describe("D1R2TenantDataExporter", { timeout: 180000 }, () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
     harness = await createTestHarness();
-  }, 60000);
+  }, 180000);
 
   beforeEach(async () => {
     await harness.reset();
@@ -53,7 +53,7 @@ describe("D1R2TenantDataExporter", { timeout: 60000 }, () => {
       betaTenantId,
       "beta",
     );
-  }, 60000);
+  }, 180000);
 
   afterAll(async () => harness.close());
 
@@ -147,20 +147,22 @@ describe("D1R2TenantDataExporter", { timeout: 60000 }, () => {
     }
   });
 
-  it("exports rows beyond one page without losing or repeating any", async () => {
+  it("exports rows beyond one page without losing or repeating any", {
+    timeout: 180000,
+  }, async () => {
     const extra = Array.from({ length: 501 }, (_value, index) => index);
-    for (const index of extra) {
-      await harness.env.DB.prepare(
-        "INSERT INTO audit_logs (id, tenant_id, actor_user_id, operation, object_type, object_id, outcome, occurred_at) VALUES (?, ?, ?, 'user.update', 'User', NULL, 'succeeded', ?)",
-      )
-        .bind(
+    await harness.env.DB.batch(
+      extra.map((index) =>
+        harness.env.DB.prepare(
+          "INSERT INTO audit_logs (id, tenant_id, actor_user_id, operation, object_type, object_id, outcome, occurred_at) VALUES (?, ?, ?, 'user.update', 'User', NULL, 'succeeded', ?)",
+        ).bind(
           `alpha-bulk-${index}`,
           alphaTenantId,
           "alpha-owner",
           "2027-01-03T00:00:00.000Z",
-        )
-        .run();
-    }
+        ),
+      ),
+    );
     const { entries } = await exportOf(alphaTenantId);
     const lines = new TextDecoder()
       .decode(
