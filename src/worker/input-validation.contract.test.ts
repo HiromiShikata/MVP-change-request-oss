@@ -62,6 +62,40 @@ describe("input validation contract", { timeout: 60000 }, () => {
     expect((await post("Named Customer")).status).toBe(201);
   });
 
+  it("rejects a customer name over 200 characters with 400 naming the field and limit, and accepts exactly 200", async () => {
+    const post = (name: string) =>
+      harness.request("/api/customers", {
+        method: "POST",
+        headers: { cookie: ownerCookie, "content-type": "application/json" },
+        body: JSON.stringify({ name, status: "active" }),
+      });
+
+    const rejected = await post("a".repeat(201));
+    expect(rejected.status).toBe(400);
+    expect(await rejected.text()).toContain("顧客名は200文字以内");
+    expect((await post("a".repeat(200))).status).toBe(201);
+  });
+
+  it("rejects a change request body over 50,000 characters with 400 and accepts exactly 50,000", async () => {
+    const post = (body: string) =>
+      harness.request("/api/change-requests", {
+        method: "POST",
+        headers: { cookie: ownerCookie, "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Title",
+          body,
+          receivedOn: "2026-05-01",
+          customerSystemId: null,
+          assignedUserId: null,
+        }),
+      });
+
+    const rejected = await post("あ".repeat(50001));
+    expect(rejected.status).toBe(400);
+    expect(await rejected.text()).toContain("本文は50000文字以内");
+    expect((await post("あ".repeat(50000))).status).toBe(201);
+  });
+
   it("rejects a receivedOn date that does not exist with 400", async () => {
     for (const receivedOn of ["2026-02-31", "2026-13-45"]) {
       const response = await harness.request("/api/change-requests", {
