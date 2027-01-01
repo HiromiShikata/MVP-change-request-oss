@@ -7,6 +7,7 @@ import { organizationCreate } from "./organizationUseCase";
 import { profileUpdate } from "./profileUseCase";
 import { roleCreate } from "./roleUseCase";
 import { tenantCreate, tenantSettingsUpdate } from "./tenantUseCase";
+import { userInvitationAccept } from "./userInvitationUseCase";
 import { userInvite, userUpdate } from "./userUseCase";
 
 const owner: Actor = {
@@ -177,5 +178,30 @@ describe("name length limits for organizations, roles, users, profiles, and tena
       ),
     );
     expect(updateSettings).not.toHaveBeenCalled();
+  });
+  it("rejects over-long names on invitation acceptance before saving", async () => {
+    const acceptInvitation = vi.fn();
+    const dependencies = {
+      now: () => new Date(0),
+      userInvitations: {
+        findPending: vi.fn(async () => ({
+          id: "invitation-a",
+          tenantId: "tenant-a",
+          email: "invitee@example.com",
+          name: "Invitee",
+        })),
+        accept: acceptInvitation,
+      },
+    } as unknown as Dependencies;
+    rejectedAsInvalid(
+      await rejectionOf(
+        userInvitationAccept(dependencies, "token-a", {
+          name: tooLong,
+          password: "Password-123",
+          agreedToPrivacyPolicy: true,
+        }),
+      ),
+    );
+    expect(acceptInvitation).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,10 @@ import {
   type PermissionScope,
 } from "../entity/permissionScope";
 import { OWNER_ROLE_NAME, type Role } from "../entity/role";
+import {
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
 import type { CustomerSummary } from "./adapter-interface/repository/customerRepository";
 import type { Dependencies } from "./dependencies";
 
@@ -52,6 +56,7 @@ async function roleBuild(
   if (!name) {
     throw new DomainError("invalid", "ロール名を入力してください");
   }
+  requireTextWithinLimit("ロール名", name, ONE_LINE_TEXT_MAX_LENGTH);
   const sameName = await dependencies.roles.findByName(tenantId, name);
   if (
     (sameName && sameName.id !== id) ||

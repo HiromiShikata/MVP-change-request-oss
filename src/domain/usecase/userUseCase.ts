@@ -6,6 +6,10 @@ import {
 import { DomainError } from "../entity/domainError";
 import { OWNER_ROLE_NAME, type Role } from "../entity/role";
 import {
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
+import {
   type User,
   type UserStatus,
   type UserSummary,
@@ -156,6 +160,7 @@ export async function userInvite(
   if (!userEmailIsValid(email) || !name) {
     throw new DomainError("invalid", "氏名とメールアドレスを入力してください");
   }
+  requireTextWithinLimit("氏名", name, ONE_LINE_TEXT_MAX_LENGTH);
   const roles = await userRolesResolve(
     dependencies,
     manager.tenantId,
@@ -269,6 +274,7 @@ export async function userUpdate(
   if (!name) {
     throw new DomainError("invalid", "氏名を入力してください");
   }
+  requireTextWithinLimit("氏名", name, ONE_LINE_TEXT_MAX_LENGTH);
   const status: UserStatus = input.status;
   if (status === "active" && !user.passwordHash) {
     throw new DomainError("invalid", "パスワードが未設定のユーザーです");

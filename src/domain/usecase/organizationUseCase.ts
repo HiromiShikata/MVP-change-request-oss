@@ -1,6 +1,10 @@
 import { type Actor, actorRequirePermission } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
 import type { Organization } from "../entity/organization";
+import {
+  ONE_LINE_TEXT_MAX_LENGTH,
+  requireTextWithinLimit,
+} from "../entity/textLimit";
 import type { Dependencies } from "./dependencies";
 import { userVisibility } from "./userUseCase";
 
@@ -44,6 +48,8 @@ async function organizationValidate(
   if (!name || !code) {
     throw new DomainError("invalid", "組織コードと組織名を入力してください");
   }
+  requireTextWithinLimit("組織名", name, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("組織コード", code, ONE_LINE_TEXT_MAX_LENGTH);
   const sameCode = await dependencies.organizations.findByCode(tenantId, code);
   if (sameCode && sameCode.id !== id) {
     throw new DomainError("conflict", "同じ組織コードがあります");
