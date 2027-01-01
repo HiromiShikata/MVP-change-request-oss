@@ -164,6 +164,7 @@ function ItemCard({
         <>
           <Textarea
             value={content}
+            maxLength={50000}
             onChange={(event) => setContent(event.target.value)}
           />
           <button

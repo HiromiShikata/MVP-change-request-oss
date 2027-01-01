@@ -66,6 +66,7 @@ function CustomerForm({
           id="customer-name"
           name="name"
           defaultValue={customer?.name}
+          maxLength={200}
           required
         />
       </div>
@@ -136,6 +137,7 @@ export function SystemForm({
           id={`${system?.id ?? "new"}-name`}
           name="name"
           defaultValue={system?.name}
+          maxLength={200}
           rows={3}
           className="min-h-10 w-full min-w-0 resize-y rounded-md border border-input bg-background px-3 py-2 text-sm whitespace-normal break-words outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           required
@@ -147,6 +149,7 @@ export function SystemForm({
           id={`${system?.id ?? "new"}-product`}
           name="product"
           defaultValue={system?.product ?? ""}
+          maxLength={200}
         />
       </div>
       <div className="grid gap-1.5">
@@ -155,6 +158,7 @@ export function SystemForm({
           id={`${system?.id ?? "new"}-version`}
           name="version"
           defaultValue={system?.version ?? ""}
+          maxLength={200}
         />
       </div>
       <button

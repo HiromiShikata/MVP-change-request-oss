@@ -35,11 +35,14 @@ Object.defineProperty(globalThis, "navigator", {
   configurable: true,
   value: dom.window.navigator,
 });
-const { cleanup, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { ChangeRequestView } = await import(
+  "./changeRequest/adapter/presentation/ChangeRequestView"
+);
 
+import { App as ChangeRequestApp } from "./changeRequest/index";
 import { App as CustomerApp } from "./customer/index";
 import { App as DocumentApp } from "./document/index";
-import { App as ChangeRequestApp } from "./changeRequest/index";
 
 const actor = {
   id: "actor",
@@ -120,6 +123,43 @@ describe("screen input length limits match the server limits", () => {
       String(ONE_LINE_TEXT_MAX_LENGTH),
     );
     expect(maxLengthOf(container, "request-body")).toBe(
+      String(LONG_TEXT_MAX_LENGTH),
+    );
+  });
+
+  it("caps the item content editor", () => {
+    const { container } = render(
+      <ChangeRequestView
+        request={{
+          id: "request-a",
+          title: "Request A",
+          body: "Body",
+          status: "reviewing",
+          effortVisible: false,
+          items: [
+            {
+              id: "item-a",
+              category: "requirement",
+              content: "Item content",
+              reviewStatus: "unreviewed",
+              effortDays: null,
+              sections: [],
+            },
+          ],
+          histories: [],
+        }}
+        onItemEdit={async () => undefined}
+        onItemConfirm={async () => undefined}
+        onItemEffort={async () => undefined}
+      />,
+    );
+    const editButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "編集",
+    );
+    expect(editButton).toBeDefined();
+    fireEvent.click(editButton as HTMLButtonElement);
+    const editor = container.querySelector("textarea");
+    expect(editor?.getAttribute("maxlength")).toBe(
       String(LONG_TEXT_MAX_LENGTH),
     );
   });

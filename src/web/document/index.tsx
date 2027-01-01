@@ -77,6 +77,7 @@ function DocumentForm({
           id="document-title"
           name="title"
           defaultValue={document?.title}
+          maxLength={200}
           required
         />
       </div>

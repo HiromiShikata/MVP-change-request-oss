@@ -74,11 +74,11 @@ function CreateForm({
     >
       <div className="grid gap-1.5">
         <Label htmlFor="request-title">タイトル</Label>
-        <Input id="request-title" name="title" required />
+        <Input id="request-title" name="title" maxLength={200} required />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="request-body">本文</Label>
-        <Textarea id="request-body" name="body" required />
+        <Textarea id="request-body" name="body" maxLength={50000} required />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="request-date">受付日</Label>
