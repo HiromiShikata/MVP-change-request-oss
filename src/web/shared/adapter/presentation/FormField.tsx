@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { codePointLimitInputProps } from "@/web/shared/adapter/presentation/codePointLimitInputProps";
 
 export function FormField({
   label,
@@ -25,6 +26,8 @@ export function FormField({
   accept?: string;
 }) {
   const id = useId();
+  const limitProps =
+    maxLength === undefined ? {} : codePointLimitInputProps(maxLength);
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -36,7 +39,7 @@ export function FormField({
         autoComplete={autoComplete}
         required={required}
         minLength={minLength}
-        maxLength={maxLength}
+        {...limitProps}
         accept={accept}
         className={type === "file" ? "py-2" : undefined}
       />

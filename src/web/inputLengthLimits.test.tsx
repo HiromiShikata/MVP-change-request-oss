@@ -95,16 +95,16 @@ describe("screen input length limits match the server limits", () => {
     window.history.replaceState(null, "", "/customers/customer-a");
     const { container } = render(<CustomerApp actor={actor} />);
     expect(maxLengthOf(container, "customer-name")).toBe(
-      String(ONE_LINE_TEXT_MAX_LENGTH),
+      String(2 * ONE_LINE_TEXT_MAX_LENGTH),
     );
     expect(maxLengthOf(container, "system-a-name")).toBe(
-      String(ONE_LINE_TEXT_MAX_LENGTH),
+      String(2 * ONE_LINE_TEXT_MAX_LENGTH),
     );
     expect(maxLengthOf(container, "system-a-product")).toBe(
-      String(ONE_LINE_TEXT_MAX_LENGTH),
+      String(2 * ONE_LINE_TEXT_MAX_LENGTH),
     );
     expect(maxLengthOf(container, "system-a-version")).toBe(
-      String(ONE_LINE_TEXT_MAX_LENGTH),
+      String(2 * ONE_LINE_TEXT_MAX_LENGTH),
     );
   });
 
@@ -112,7 +112,7 @@ describe("screen input length limits match the server limits", () => {
     window.history.replaceState(null, "", "/documents/new");
     const { container } = render(<DocumentApp actor={actor} />);
     expect(maxLengthOf(container, "document-title")).toBe(
-      String(ONE_LINE_TEXT_MAX_LENGTH),
+      String(2 * ONE_LINE_TEXT_MAX_LENGTH),
     );
   });
 
@@ -120,10 +120,10 @@ describe("screen input length limits match the server limits", () => {
     window.history.replaceState(null, "", "/change-requests/new");
     const { container } = render(<ChangeRequestApp actor={actor} />);
     expect(maxLengthOf(container, "request-title")).toBe(
-      String(ONE_LINE_TEXT_MAX_LENGTH),
+      String(2 * ONE_LINE_TEXT_MAX_LENGTH),
     );
     expect(maxLengthOf(container, "request-body")).toBe(
-      String(LONG_TEXT_MAX_LENGTH),
+      String(2 * LONG_TEXT_MAX_LENGTH),
     );
   });
 
@@ -160,7 +160,7 @@ describe("screen input length limits match the server limits", () => {
     fireEvent.click(editButton as HTMLButtonElement);
     const editor = container.querySelector("textarea");
     expect(editor?.getAttribute("maxlength")).toBe(
-      String(LONG_TEXT_MAX_LENGTH),
+      String(2 * LONG_TEXT_MAX_LENGTH),
     );
   });
 });

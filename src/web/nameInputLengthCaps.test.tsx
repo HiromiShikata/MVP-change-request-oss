@@ -39,7 +39,7 @@ function maxLengthOfField(container: HTMLElement, name: string): string | null {
 
 describe("name input fields carry the server name limit", () => {
   it("caps every one-line name field that the server limits", () => {
-    const limit = String(ONE_LINE_TEXT_MAX_LENGTH);
+    const limit = String(2 * ONE_LINE_TEXT_MAX_LENGTH);
     const cases: Array<[string, HTMLElement, string]> = [];
     const tenantCreate = render(
       <TenantCreateForm pending={false} failure={null} onSubmit={noop} />,

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { codePointLimitInputProps } from "@/web/shared/adapter/presentation/codePointLimitInputProps";
 import { FormStatus } from "../../../shared/adapter/presentation/FormStatus";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
 import type { FormFailure } from "../../../shared/domain/types";
@@ -164,7 +165,7 @@ function ItemCard({
         <>
           <Textarea
             value={content}
-            maxLength={50000}
+            {...codePointLimitInputProps(50000)}
             onChange={(event) => setContent(event.target.value)}
           />
           <button

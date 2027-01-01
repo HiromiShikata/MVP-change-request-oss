@@ -5,6 +5,7 @@ import {
 } from "../entity/actor";
 import { csvParse } from "../entity/csv";
 import { DomainError, type ImportRowError } from "../entity/domainError";
+import { ONE_LINE_TEXT_MAX_LENGTH, textLimitError } from "../entity/textLimit";
 import { sha256Hex } from "../entity/token";
 import { userEmailIsValid, userEmailNormalize } from "../entity/user";
 import type {
@@ -68,8 +69,13 @@ async function fileImportOrganizations(
   const seen = new Set<string>();
   const organizations = records.map((record) => {
     const [code = "", name = ""] = record.cells;
+    const lengthError =
+      textLimitError("code", code, ONE_LINE_TEXT_MAX_LENGTH) ??
+      textLimitError("name", name, ONE_LINE_TEXT_MAX_LENGTH);
     if (!code || !name || record.cells.length !== 2) {
       errors.push({ line: record.line, message: "code と name が必要です" });
+    } else if (lengthError !== null) {
+      errors.push({ line: record.line, message: lengthError });
     } else if (seen.has(code)) {
       errors.push({ line: record.line, message: "code が重複しています" });
     }
@@ -105,6 +111,11 @@ async function fileImportUsers(
       errors.push({ line: record.line, message });
     if (!userEmailIsValid(email) || !name || record.cells.length !== 3) {
       fail("email と name が必要です");
+      continue;
+    }
+    const nameError = textLimitError("name", name, ONE_LINE_TEXT_MAX_LENGTH);
+    if (nameError !== null) {
+      fail(nameError);
       continue;
     }
     if (seen.has(email)) {

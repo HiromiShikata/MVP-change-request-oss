@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { codePointLimitInputProps } from "@/web/shared/adapter/presentation/codePointLimitInputProps";
 import { AppLink } from "../shared/adapter/presentation/AppLink";
 import { DataState } from "../shared/adapter/presentation/DataState";
 import { FormStatus } from "../shared/adapter/presentation/FormStatus";
@@ -74,11 +75,21 @@ function CreateForm({
     >
       <div className="grid gap-1.5">
         <Label htmlFor="request-title">タイトル</Label>
-        <Input id="request-title" name="title" maxLength={200} required />
+        <Input
+          id="request-title"
+          name="title"
+          {...codePointLimitInputProps(200)}
+          required
+        />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="request-body">本文</Label>
-        <Textarea id="request-body" name="body" maxLength={50000} required />
+        <Textarea
+          id="request-body"
+          name="body"
+          {...codePointLimitInputProps(50000)}
+          required
+        />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="request-date">受付日</Label>
