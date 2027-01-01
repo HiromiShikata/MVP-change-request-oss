@@ -48,6 +48,7 @@ describe("name input fields carry the server name limit", () => {
       ["tenant name", tenantCreate.container, "name"],
       ["tenant owner name", tenantCreate.container, "ownerName"],
     );
+    cases.push(["tenant owner email", tenantCreate.container, "ownerEmail"]);
     const organization = render(
       <OrganizationForm
         organization={null}
@@ -101,6 +102,7 @@ describe("name input fields carry the server name limit", () => {
       />,
     );
     cases.push(["user invite name", invite.container, "name"]);
+    cases.push(["user invite email", invite.container, "email"]);
     const accept = render(
       <UserInvitationAcceptForm
         invitation={

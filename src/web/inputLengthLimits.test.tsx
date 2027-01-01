@@ -35,7 +35,9 @@ Object.defineProperty(globalThis, "navigator", {
   configurable: true,
   value: dom.window.navigator,
 });
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, waitFor } = await import(
+  "@testing-library/react"
+);
 const { ChangeRequestView } = await import(
   "./changeRequest/adapter/presentation/ChangeRequestView"
 );
@@ -162,5 +164,52 @@ describe("screen input length limits match the server limits", () => {
     expect(editor?.getAttribute("maxlength")).toBe(
       String(2 * LONG_TEXT_MAX_LENGTH),
     );
+  });
+
+  it("does not save item content over the limit and shows the limit message", async () => {
+    const onItemEdit = vi.fn(async () => undefined);
+    const { container } = render(
+      <ChangeRequestView
+        request={{
+          id: "request-a",
+          title: "Request A",
+          body: "Body",
+          status: "reviewing",
+          effortVisible: false,
+          items: [
+            {
+              id: "item-a",
+              category: "requirement",
+              content: "Item content",
+              reviewStatus: "unreviewed",
+              effortDays: null,
+              sections: [],
+            },
+          ],
+          histories: [],
+        }}
+        onItemEdit={onItemEdit}
+        onItemConfirm={async () => undefined}
+        onItemEffort={async () => undefined}
+      />,
+    );
+    const editButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "編集",
+    );
+    fireEvent.click(editButton as HTMLButtonElement);
+    const editor = container.querySelector("textarea") as HTMLTextAreaElement;
+    fireEvent.change(editor, {
+      target: { value: "あ".repeat(LONG_TEXT_MAX_LENGTH + 1) },
+    });
+    const saveButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "保存",
+    );
+    fireEvent.click(saveButton as HTMLButtonElement);
+    await waitFor(() =>
+      expect(container.textContent).toContain(
+        "項目の本文は50000文字以内で入力してください",
+      ),
+    );
+    expect(onItemEdit).not.toHaveBeenCalled();
   });
 });
