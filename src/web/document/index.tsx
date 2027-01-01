@@ -162,7 +162,8 @@ export function DocumentDetail({
   const citedSectionIsShown = sections.some(
     (section) => `section-${section.id}` === window.location.hash.slice(1),
   );
-  const [showAll, setShowAll] = useState(citedSectionIsShown);
+  const [showAll, setShowAll] = useState(false);
+  const bodyIsExpanded = showAll || citedSectionIsShown;
   return (
     <section className="grid min-w-0 gap-5">
       <div className="grid min-w-0 gap-2">
@@ -232,7 +233,7 @@ export function DocumentDetail({
       <div className="grid min-w-0 grid-cols-1 gap-3">
         <h3 className="font-medium">本文</h3>
         {document.ingestStatus === "succeeded" &&
-        !showAll &&
+        !bodyIsExpanded &&
         sections.length > 0 ? (
           <button
             type="button"
@@ -247,7 +248,7 @@ export function DocumentDetail({
         ) : (
           <div
             className={
-              showAll
+              bodyIsExpanded
                 ? "grid min-w-0 gap-3"
                 : "grid min-w-0 gap-3 max-h-dvh overflow-hidden"
             }
