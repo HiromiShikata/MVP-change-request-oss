@@ -1,28 +1,3 @@
-// Live trial of the Workers AI drafting check, run with the product's own drafting code.
-//
-// Usage, from the repository root:
-//   CLOUDFLARE_ACCOUNT_ID=<account id> \
-//   CLOUDFLARE_API_TOKEN_FILE=<path of a file that holds only the API token> \
-//   npx tsx --tsconfig tsconfig.worker.json src/test/trialWorkersAiDrafting.ts \
-//     --runs 2 \
-//     --document <reference document path>[:<kind>] \
-//     <request file> [<request file> ...]
-//
-// A request file is JSON: {"title": string, "body": string, "systemLabel"?: string}.
-// A reference document is registered with the product's documentCreate path, so its
-// sections are found by the same section search the product uses. Kind is
-// specification (default), change_record or public_notice.
-//
-// Environment:
-//   CLOUDFLARE_ACCOUNT_ID        account that runs the model (required)
-//   CLOUDFLARE_API_TOKEN_FILE    file that holds the API token (required); the token is never printed
-//   NEURON_LIMIT                 stop before any model call once this many Neurons are used (default 9000)
-//   NEURONS_ALREADY_USED         Neurons already used today, counted against NEURON_LIMIT (default 0)
-//   WORKERS_AI_DRAFTING_MODEL    model name (default: the product's drafting model)
-//
-// Output: one JSON record per run on stdout, with the saved items and their citations,
-// the dropped items with the reason, the model calls, the Neurons, and any model error.
-
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import {
@@ -267,7 +242,6 @@ async function main(): Promise<void> {
   }
 }
 
-// The local Wrangler proxy keeps handles open after the runs, so the process exits explicitly.
 main().then(
   () => process.exit(0),
   (error: unknown) => {

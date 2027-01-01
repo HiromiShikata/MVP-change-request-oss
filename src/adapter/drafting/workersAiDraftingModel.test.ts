@@ -21,9 +21,6 @@ const request = {
   systemLabel: "請求",
 };
 
-// A check given in the verdict form expands into the three replies the model
-// sends: the method check, the conflict check and the citation grounding check.
-// The sentence is the request sentence every test request contains verbatim.
 const checkedSentence = "宛名を修正してください";
 
 function legacyCheckOf(reply: unknown): Record<string, unknown> | undefined {
@@ -92,8 +89,6 @@ function scriptedAi(scripted: unknown[], sentence = checkedSentence) {
   };
 }
 
-// Expands a legacy check inside a chat-completions result or a response object
-// the same way scriptedAi expands a plain reply.
 function expandCheckResults(results: unknown[]): unknown[] {
   return results.flatMap((result) => {
     if (typeof result !== "object" || result === null) return [result];

@@ -221,7 +221,6 @@ function objectOf(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-// Each entry index must be answered exactly once and within range.
 function answeredEntries(values: unknown[], entryCount: number): number[] {
   const entries = values.map((value) => {
     const record = objectOf(value);
@@ -239,8 +238,6 @@ function answeredEntries(values: unknown[], entryCount: number): number[] {
 
 const quotedWords = /[「『"“”'‘’]/;
 
-// Picks the request sentence the conflict check uses: a verbatim sentence
-// naming a quoted test or behaviour, else the first verbatim sentence.
 export function requirementSentence(
   reply: Record<string, unknown>,
   request: string,
@@ -284,7 +281,6 @@ export function checkedMethods(
   return { sentence: requirementSentence(reply, request), addedMethods };
 }
 
-// Returns the indexes of entries whose conflict is true.
 export function checkedConflicts(
   reply: Record<string, unknown>,
   entryCount: number,
@@ -306,8 +302,6 @@ export function checkedConflicts(
   return conflicting;
 }
 
-// Why a method-check entry is dropped, or undefined when it is kept. A method
-// the cited section states word for word is kept.
 export function methodDropReason(
   category: string,
   addedMethod: string,

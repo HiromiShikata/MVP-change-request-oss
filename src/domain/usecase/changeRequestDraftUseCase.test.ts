@@ -171,9 +171,6 @@ function dependencies(
   };
 }
 
-// Answers the three check calls of the drafting check: the method check adds no
-// method, the conflict check finds no conflict, and the grounding check returns
-// the given supported pairs.
 function isCheckCall(input: unknown): boolean {
   const system = (input as { messages: { content: string }[] }).messages[0]
     ?.content;
