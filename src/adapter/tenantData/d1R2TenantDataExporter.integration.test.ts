@@ -150,7 +150,16 @@ describe("D1R2TenantDataExporter", { timeout: 60000 }, () => {
   it("exports rows beyond one page without losing or repeating any", {
     timeout: 60000,
   }, async () => {
-    const extra = Array.from({ length: 501 }, (_value, index) => index);
+    const existingRows = await countRows(
+      harness.env.DB,
+      "audit_logs",
+      "tenant_id = ?",
+      alphaTenantId,
+    );
+    const extra = Array.from(
+      { length: Math.max(0, 501 - existingRows) },
+      (_value, index) => index,
+    );
     await harness.env.DB.batch(
       extra.map((index) =>
         harness.env.DB.prepare(
