@@ -27,3 +27,9 @@
 以前の失敗（`Error: invalid tool input`、`src/adapter/drafting/draftingProposal.ts`）の原因は、`response_format` を JSON にした Workers AI が `response` を文字列ではなく解析済みの object で返すことで、文字列だけを受け付ける検証が拒んでいた。両方の形を受け付けることは `src/adapter/drafting/workersAiDraftingModel.test.ts` の「normalizes string and object responses into the same steps and JSON history」で固定している。
 
 引用の関連性はこの入力でも低い（依頼の内容と違う節だけを引用した）。
+
+## Default model change on this branch (no live run yet)
+
+- The default Workers AI drafting model on this branch is `@cf/openai/gpt-oss-120b`, set by `WORKERS_AI_DRAFTING_MODEL` in `src/adapter/drafting/workersAiDraftingModel.ts`. It replaces `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, the default on main and the model of the run recorded above.
+- Reason recorded in the branch: the pull request lists the default as requirement 5, among the drafting accuracy corrections found by testing real change requests. The branch history sets this default in commit 118f4ca ("fix(drafting): improve grouping and section retrieval accuracy"), after commit f1cd8bd had restored main's model.
+- The branch records no measured comparison of the two models. The results above are for llama and do not show the accuracy of gpt-oss-120b. The live run of the two-call check with the new default is planned after the free Workers AI quota refills at 2027-01-02T00:00:00Z.
