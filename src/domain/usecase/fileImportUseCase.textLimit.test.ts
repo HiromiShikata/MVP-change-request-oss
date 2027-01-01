@@ -45,19 +45,19 @@ describe("CSV import length limits", () => {
       "organization name over 200 characters",
       "organizations",
       `code,name\nORG-1,${"a".repeat(201)}\n`,
-      "nameは200文字以内で入力してください",
+      "組織名は200文字以内で入力してください",
     ],
     [
       "organization code over 200 characters",
       "organizations",
       `code,name\n${"a".repeat(201)},Org\n`,
-      "codeは200文字以内で入力してください",
+      "組織コードは200文字以内で入力してください",
     ],
     [
       "user name over 200 characters",
       "users",
       `email,name,organization_code\nuser@example.com,${"a".repeat(201)},\n`,
-      "nameは200文字以内で入力してください",
+      "氏名は200文字以内で入力してください",
     ],
   ] as const)(
     "rejects a row with %s and saves nothing",

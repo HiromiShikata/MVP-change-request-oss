@@ -70,8 +70,8 @@ async function fileImportOrganizations(
   const organizations = records.map((record) => {
     const [code = "", name = ""] = record.cells;
     const lengthError =
-      textLimitError("code", code, ONE_LINE_TEXT_MAX_LENGTH) ??
-      textLimitError("name", name, ONE_LINE_TEXT_MAX_LENGTH);
+      textLimitError("組織コード", code, ONE_LINE_TEXT_MAX_LENGTH) ??
+      textLimitError("組織名", name, ONE_LINE_TEXT_MAX_LENGTH);
     if (!code || !name || record.cells.length !== 2) {
       errors.push({ line: record.line, message: "code と name が必要です" });
     } else if (lengthError !== null) {
@@ -113,7 +113,7 @@ async function fileImportUsers(
       fail("email と name が必要です");
       continue;
     }
-    const nameError = textLimitError("name", name, ONE_LINE_TEXT_MAX_LENGTH);
+    const nameError = textLimitError("氏名", name, ONE_LINE_TEXT_MAX_LENGTH);
     if (nameError !== null) {
       fail(nameError);
       continue;
