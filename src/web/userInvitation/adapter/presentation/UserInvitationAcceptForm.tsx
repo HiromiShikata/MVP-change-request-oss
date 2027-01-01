@@ -50,7 +50,12 @@ export function UserInvitationAcceptForm({
           <dd className="min-w-0 wrap-anywhere">{invitation.email}</dd>
         </div>
       </dl>
-      <FormField label="氏名" name="name" defaultValue={invitation.name} />
+      <FormField
+        label="氏名"
+        name="name"
+        defaultValue={invitation.name}
+        maxLength={200}
+      />
       <FormField
         label="パスワード（8 文字以上）"
         name="password"

@@ -34,8 +34,8 @@ export function TenantCreateForm({
         }),
       )}
     >
-      <FormField label="テナント名" name="name" />
-      <FormField label="Owner の氏名" name="ownerName" />
+      <FormField label="テナント名" name="name" maxLength={200} />
+      <FormField label="Owner の氏名" name="ownerName" maxLength={200} />
       <FormField
         label="Owner のメールアドレス"
         name="ownerEmail"

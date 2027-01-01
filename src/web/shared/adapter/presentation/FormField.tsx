@@ -11,6 +11,7 @@ export function FormField({
   autoComplete,
   required = true,
   minLength,
+  maxLength,
   accept,
 }: {
   label: string;
@@ -20,6 +21,7 @@ export function FormField({
   autoComplete?: string;
   required?: boolean;
   minLength?: number;
+  maxLength?: number;
   accept?: string;
 }) {
   const id = useId();
@@ -34,6 +36,7 @@ export function FormField({
         autoComplete={autoComplete}
         required={required}
         minLength={minLength}
+        maxLength={maxLength}
         accept={accept}
         className={type === "file" ? "py-2" : undefined}
       />

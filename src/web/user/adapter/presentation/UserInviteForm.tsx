@@ -46,7 +46,7 @@ export function UserInviteForm({
         }),
       )}
     >
-      <FormField label="氏名" name="name" />
+      <FormField label="氏名" name="name" maxLength={200} />
       <FormField label="メールアドレス" name="email" type="email" />
       <CheckboxGroup
         legend="ロール"

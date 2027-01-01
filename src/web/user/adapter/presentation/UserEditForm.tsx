@@ -70,7 +70,12 @@ export function UserEditForm({
       )}
     >
       <p className="text-sm break-all text-muted-foreground">{user.email}</p>
-      <FormField label="氏名" name="name" defaultValue={user.name} />
+      <FormField
+        label="氏名"
+        name="name"
+        defaultValue={user.name}
+        maxLength={200}
+      />
       <div className="grid gap-1.5">
         <Label htmlFor={statusId}>状態</Label>
         <select

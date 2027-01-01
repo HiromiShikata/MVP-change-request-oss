@@ -50,7 +50,12 @@ export function RoleForm({
         }),
       )}
     >
-      <FormField label="ロール名" name="name" defaultValue={role?.name} />
+      <FormField
+        label="ロール名"
+        name="name"
+        defaultValue={role?.name}
+        maxLength={200}
+      />
       <CheckboxGroup
         legend="権限範囲"
         name="permissionCodes"

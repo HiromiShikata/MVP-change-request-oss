@@ -39,7 +39,12 @@ export function TenantSettingsForm({
         });
       })}
     >
-      <FormField label="テナント名" name="name" defaultValue={settings.name} />
+      <FormField
+        label="テナント名"
+        name="name"
+        defaultValue={settings.name}
+        maxLength={200}
+      />
       <FormField
         label="AI モデル"
         name="aiModel"
