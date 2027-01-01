@@ -40,7 +40,7 @@ function repositoryWith(
 ): Record<string, ReturnType<typeof vi.fn>> {
   return {
     changeRequestVisible: vi.fn(async () => true),
-    changeRequestGet: vi.fn(async () => request("draft_failed")),
+    changeRequestGet: vi.fn(async () => request("reviewing")),
     changeRequestAddItem: vi.fn(async (_tenant, _id, value) => ({
       id: "item-a",
       ...value,
@@ -193,6 +193,25 @@ describe("changeRequestAddItem", () => {
       expect(item.origin).toBe("manual");
     },
   );
+
+  it("keeps a failed draft failed, so that it can still be drafted again", async () => {
+    const repository = repositoryWith({
+      changeRequestGet: vi.fn(async () => request("draft_failed")),
+    });
+    await changeRequestAddItem(dependenciesWith(repository), owner, requestId, {
+      category: "requirement",
+      content: "Requirement",
+    });
+
+    expect(repository.changeRequestAddItem).toHaveBeenCalledTimes(1);
+    expect(repository.changeRequestUpdateStatus).not.toHaveBeenCalled();
+    expect(repository.changeRequestAddHistory).toHaveBeenCalledWith(
+      "tenant-a",
+      requestId,
+      owner.id,
+      "item_added",
+    );
+  });
 
   it("checks the customer scope for a reviewer before saving", async () => {
     const repository = repositoryWith();

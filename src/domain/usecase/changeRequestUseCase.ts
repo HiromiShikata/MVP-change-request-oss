@@ -629,11 +629,12 @@ export async function changeRequestAddItem(
     actor.id,
     "item_added",
   );
-  await repository(dependencies).changeRequestUpdateStatus(
-    tenant.tenantId,
-    id,
-    "reviewing",
-  );
+  if (request.status !== "draft_failed")
+    await repository(dependencies).changeRequestUpdateStatus(
+      tenant.tenantId,
+      id,
+      "reviewing",
+    );
   return item;
 }
 export async function changeRequestEffort(
