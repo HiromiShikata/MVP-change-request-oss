@@ -44,4 +44,32 @@ describe("document title length limit", () => {
     expect(documentByHash).not.toHaveBeenCalled();
     expect(createDocument).not.toHaveBeenCalled();
   });
+
+  it("rejects a source URL over 200 characters before reading or saving the file", async () => {
+    const createDocument = vi.fn();
+    const documentByHash = vi.fn();
+    const error = await documentCreate(
+      {
+        documents: { createDocument, documentByHash },
+        customerSystems: { customerAllowed: vi.fn(), unrestricted: vi.fn() },
+      } as unknown as Dependencies,
+      manager,
+      {
+        bytes: new TextEncoder().encode("# Spec"),
+        fileName: "spec.md",
+        title: "Spec",
+        kind: "specification",
+        sourceUrl: `https://example.com/${"a".repeat(201 - "https://example.com/".length)}`,
+        customerSystemIds: [],
+      },
+    ).then(
+      () => undefined,
+      (rejected: unknown) => rejected,
+    );
+
+    expect(error).toBeInstanceOf(DomainError);
+    expect((error as DomainError).kind).toBe("invalid");
+    expect(documentByHash).not.toHaveBeenCalled();
+    expect(createDocument).not.toHaveBeenCalled();
+  });
 });

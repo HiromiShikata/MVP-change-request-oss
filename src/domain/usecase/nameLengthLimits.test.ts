@@ -179,6 +179,23 @@ describe("name length limits for organizations, roles, users, profiles, and tena
     );
     expect(updateSettings).not.toHaveBeenCalled();
   });
+  it("rejects an over-long AI model name on settings update before saving", async () => {
+    const updateSettings = vi.fn();
+    const dependencies = {
+      now: () => new Date(0),
+      tenants: { updateSettings },
+    } as unknown as Dependencies;
+    rejectedAsInvalid(
+      await rejectionOf(
+        tenantSettingsUpdate(dependencies, owner, {
+          name: "Tenant A",
+          aiModel: tooLong,
+          monthlyUsageLimit: null,
+        } as never),
+      ),
+    );
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
   it("rejects over-long names on invitation acceptance before saving", async () => {
     const acceptInvitation = vi.fn();
     const dependencies = {
