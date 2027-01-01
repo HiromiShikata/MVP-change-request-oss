@@ -8,6 +8,11 @@ import {
   vi,
 } from "vitest";
 
+import {
+  CONFLICT_CHECK_SYSTEM_PROMPT,
+  GROUNDING_CHECK_SYSTEM_PROMPT,
+  METHOD_CHECK_SYSTEM_PROMPT,
+} from "@/adapter/drafting/draftingCheck";
 import { WorkersAiDraftingModel } from "@/adapter/drafting/workersAiDraftingModel";
 import { hashPassword } from "@/domain/password";
 import type {
@@ -164,6 +169,48 @@ function dependencies(
     operatorEmail: "operator@example.test",
     now: () => new Date("2026-12-26T00:00:00.000Z"),
   };
+}
+
+// Answers the three check calls of the drafting check: the method check adds no
+// method, the conflict check finds no conflict, and the grounding check returns
+// the given supported pairs.
+function isCheckCall(input: unknown): boolean {
+  const system = (input as { messages: { content: string }[] }).messages[0]
+    ?.content;
+  return (
+    system === METHOD_CHECK_SYSTEM_PROMPT ||
+    system === CONFLICT_CHECK_SYSTEM_PROMPT ||
+    system === GROUNDING_CHECK_SYSTEM_PROMPT
+  );
+}
+
+function checkReplyOf(
+  input: unknown,
+  supported: { pair: number; quote: string }[],
+): unknown {
+  const messages = (input as { messages: { content: string }[] }).messages;
+  const system = messages[0]?.content;
+  const payload = JSON.parse(messages[1]?.content ?? "") as {
+    request?: string;
+    entries: { entry: number }[];
+  };
+  if (system === METHOD_CHECK_SYSTEM_PROMPT)
+    return {
+      required: [
+        { sentence: payload.request ?? "", state: "the request is met" },
+      ],
+      entries: payload.entries.map(({ entry }) => ({ entry, addedMethod: "" })),
+    };
+  if (system === CONFLICT_CHECK_SYSTEM_PROMPT)
+    return {
+      entries: payload.entries.map(({ entry }) => ({
+        entry,
+        required: "the request is met",
+        entrySays: "the request is met",
+        conflict: false,
+      })),
+    };
+  return { supported };
 }
 
 describe("change request draft use case", { timeout: 60000 }, () => {
@@ -380,19 +427,8 @@ describe("change request draft use case", { timeout: 60000 }, () => {
     const completeModel = new WorkersAiDraftingModel(
       {
         run: async (_model, input) => ({
-          ...(String(
-            (input as { messages: { role: string; content: string }[] })
-              .messages[0]?.content,
-          ).includes("You check drafted entries")
-            ? {
-                response: JSON.stringify({
-                  requestedOutcome: "Keep the requested behavior.",
-                  verdicts: [
-                    { entry: 0, conflictingClause: "", contradicting: false },
-                  ],
-                  supported: [],
-                }),
-              }
+          ...(isCheckCall(input)
+            ? { response: JSON.stringify(checkReplyOf(input, [])) }
             : {
                 response: JSON.stringify({
                   action: "submit",
@@ -499,17 +535,13 @@ describe("change request draft use case", { timeout: 60000 }, () => {
                 ],
               }),
             };
-          if (systemPrompt.includes("You check drafted entries"))
+          if (isCheckCall(input))
             return {
-              response: JSON.stringify({
-                requestedOutcome: "Keep the requested behavior.",
-                verdicts: [
-                  { entry: 0, conflictingClause: "", contradicting: false },
-                ],
-                supported: [
+              response: JSON.stringify(
+                checkReplyOf(input, [
                   { pair: 0, quote: "The address must appear on the invoice." },
-                ],
-              }),
+                ]),
+              ),
             };
           return {
             response: JSON.stringify({
@@ -563,22 +595,17 @@ describe("change request draft use case", { timeout: 60000 }, () => {
           const messages = input as {
             messages: { role: string; content: string }[];
           };
-          if (
-            messages.messages[0]?.content.includes("You check drafted entries")
-          )
+          if (isCheckCall(input))
             return {
-              response: JSON.stringify({
-                requestedOutcome: "Keep the requested behavior.",
-                verdicts: Array.from({ length: 8 }, (_, entry) => ({
-                  entry,
-                  conflictingClause: "",
-                  contradicting: false,
-                })),
-                supported: [0, 2, 4, 6].map((pair) => ({
-                  pair,
-                  quote: "keyword supporting sentence",
-                })),
-              }),
+              response: JSON.stringify(
+                checkReplyOf(
+                  input,
+                  [0, 2, 4, 6].map((pair) => ({
+                    pair,
+                    quote: "keyword supporting sentence",
+                  })),
+                ),
+              ),
             };
           if (
             messages.messages.some((message) =>

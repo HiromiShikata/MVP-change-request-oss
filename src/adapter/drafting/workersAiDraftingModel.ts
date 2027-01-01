@@ -12,9 +12,15 @@ import {
   selectDraftingCitations,
 } from "./citationSelection";
 import {
-  CITATION_CHECK_SYSTEM_PROMPT,
-  checkedDraft,
-  checkSchema,
+  CONFLICT_CHECK_SYSTEM_PROMPT,
+  checkedConflicts,
+  checkedMethods,
+  conflictCheckSchema,
+  GROUNDING_CHECK_SYSTEM_PROMPT,
+  groundingSchema,
+  METHOD_CHECK_SYSTEM_PROMPT,
+  methodCheckSchema,
+  methodDropReason,
   supportedSchema,
   validSupported,
 } from "./draftingCheck";
@@ -27,7 +33,7 @@ export type WorkersAiBinding = {
 export const WORKERS_AI_DRAFTING_MODEL = "@cf/openai/gpt-oss-120b";
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
-const MAX_MODEL_CALLS_PER_DRAFT = 9;
+const MAX_MODEL_CALLS_PER_DRAFT = 11;
 const MAX_INITIAL_REQUEST_CHARACTERS = 6000;
 const MAX_CHECK_PROMPT_CHARACTERS = 18000;
 const MAX_CONTEXT_CHARACTERS = 16000;
@@ -45,6 +51,7 @@ const systemPrompt = [
   "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
   "Cite a section id only when the text of that section describes the subject of the entry. Use an empty sectionIds array when no section does.",
   "The request states what to change; document sections only describe the existing system and past changes. Never draft an entry that does what the request forbids or reports as the failure, even when a section describes it.",
+  "Write each entry as the end state the request requires and the result its check should show. Do not decide how to make the change. A test viewpoint states its expected result in the same direction as the request sentence.",
   "Search with short words likely to appear in the documents, including product terms in English and Japanese, not source code identifiers.",
   "Search at most three times, then submit the draft.",
   "Never invent section ids. Only cite section ids that appeared in the search results. Write item content in Japanese.",
@@ -128,10 +135,19 @@ function truncate(value: string, maximumCharacters: number): string {
   return value.slice(0, maximumCharacters);
 }
 
+export type DraftingDrop = {
+  category: string;
+  content: string;
+  reason: string;
+};
+
+export type DraftingTrace = (drop: DraftingDrop) => void;
+
 export class WorkersAiDraftingModel implements DraftingModel {
   constructor(
     private readonly ai: WorkersAiBinding,
     private readonly model: string = WORKERS_AI_DRAFTING_MODEL,
+    private readonly trace: DraftingTrace = () => undefined,
   ) {}
 
   startSession(
@@ -464,7 +480,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
             };
           };
           const checkMessages = (payload: unknown) => [
-            { role: "system" as const, content: CITATION_CHECK_SYSTEM_PROMPT },
+            { role: "system" as const, content: GROUNDING_CHECK_SYSTEM_PROMPT },
             { role: "user" as const, content: JSON.stringify(payload) },
           ];
           const checkCharacterCount = (payload: unknown) =>
@@ -518,16 +534,110 @@ export class WorkersAiDraftingModel implements DraftingModel {
             )
               firstPairs.push({ ...citation, pair });
           }
-          const firstCheck = await runReply({
+          const methodMessages = [
+            { role: "system" as const, content: METHOD_CHECK_SYSTEM_PROMPT },
+            {
+              role: "user" as const,
+              content: JSON.stringify({
+                request: initialRequest,
+                entries: items.map((item, entry) => ({
+                  entry,
+                  category: item.category,
+                  content: item.content,
+                })),
+              }),
+            },
+          ];
+          if (
+            methodMessages.reduce(
+              (total, message) => total + message.content.length,
+              0,
+            ) > MAX_CHECK_PROMPT_CHARACTERS
+          )
+            throw new Error("Workers AI draft is too large to check");
+          const method = await runReply({
             ...modelInput(
               this.model,
-              checkMessages(buildPayload(true, firstPairs)),
-              checkSchema,
+              methodMessages,
+              methodCheckSchema,
               "medium",
             ),
             max_tokens: 8000,
           });
-          const check = checkedDraft(firstCheck.reply, items, "Workers AI");
+          const methodCheck = checkedMethods(
+            method.reply,
+            items.length,
+            initialRequest,
+          );
+          const conflictMessages = [
+            { role: "system" as const, content: CONFLICT_CHECK_SYSTEM_PROMPT },
+            {
+              role: "user" as const,
+              content: JSON.stringify({
+                sentence: methodCheck.sentence,
+                entries: items.map((item, entry) => ({
+                  entry,
+                  content: item.content,
+                })),
+              }),
+            },
+          ];
+          if (
+            conflictMessages.reduce(
+              (total, message) => total + message.content.length,
+              0,
+            ) > MAX_CHECK_PROMPT_CHARACTERS
+          )
+            throw new Error("Workers AI draft is too large to check");
+          const conflict = await runReply({
+            ...modelInput(
+              this.model,
+              conflictMessages,
+              conflictCheckSchema,
+              "medium",
+            ),
+            max_tokens: 8000,
+          });
+          const conflicting = checkedConflicts(conflict.reply, items.length);
+          const keep = items.map((item, entry) => {
+            const citedBodies = item.sectionIds.flatMap((sectionId) => {
+              const body = knownSections.get(sectionId)?.section.body;
+              return body === undefined ? [] : [body];
+            });
+            const methodReason = methodDropReason(
+              item.category,
+              methodCheck.addedMethods[entry] ?? "",
+              citedBodies,
+            );
+            const reason =
+              methodReason ??
+              (conflicting.has(entry)
+                ? "conflicts with the state the request requires"
+                : undefined);
+            if (reason !== undefined)
+              this.trace({
+                category: item.category,
+                content: item.content,
+                reason,
+              });
+            return reason === undefined;
+          });
+          if (!keep.some(Boolean))
+            throw new Error(
+              "Workers AI drafted no item consistent with the request",
+            );
+          const firstCheck = await runReply({
+            ...modelInput(
+              this.model,
+              checkMessages(buildPayload(true, firstPairs)),
+              groundingSchema,
+              "medium",
+            ),
+            max_tokens: 8000,
+          });
+          const firstSupported = firstCheck.reply.supported;
+          if (!validSupported(firstSupported))
+            throw new Error("invalid draft check");
           const supported = new Map<number, string>();
           const addSupported = (
             entries: { pair: number; quote: string }[],
@@ -544,7 +654,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 supported.set(pair, quote);
             }
           };
-          addSupported(check.supported, firstPairs);
+          addSupported(firstSupported, firstPairs);
           const remainingPairs = citationPairs
             .map((citation, pair) => ({ ...citation, pair }))
             .filter(
@@ -583,8 +693,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
               throw new Error("invalid draft check");
             addSupported(secondCheck.reply.supported, secondPairs);
           }
-          items = check.select(
-            items.map((item, itemIndex) => {
+          items = items
+            .map((item, itemIndex) => {
               const quotes = Object.fromEntries(
                 citationPairs.flatMap((citation, pair) => {
                   const quote = supported.get(pair);
@@ -594,8 +704,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 }),
               );
               return { ...item, sectionIds: Object.keys(quotes), quotes };
-            }),
-          );
+            })
+            .filter((_, entry) => keep[entry]);
           return { kind: "submit", items };
         }
         throw new Error("invalid drafting action");

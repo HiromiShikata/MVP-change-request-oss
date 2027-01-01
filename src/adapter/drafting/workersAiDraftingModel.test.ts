@@ -3,7 +3,16 @@ import type {
   DraftingSection,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
-import { WorkersAiDraftingModel } from "./workersAiDraftingModel";
+import {
+  CONFLICT_CHECK_SYSTEM_PROMPT,
+  GROUNDING_CHECK_SYSTEM_PROMPT,
+  METHOD_CHECK_SYSTEM_PROMPT,
+  methodCheckSchema,
+} from "./draftingCheck";
+import {
+  type DraftingDrop,
+  WorkersAiDraftingModel,
+} from "./workersAiDraftingModel";
 
 const request = {
   model: "unused-by-workers-ai",
@@ -12,7 +21,63 @@ const request = {
   systemLabel: "請求",
 };
 
-function scriptedAi(replies: unknown[]) {
+// A check given in the verdict form expands into the three replies the model
+// sends: the method check, the conflict check and the citation grounding check.
+// The sentence is the request sentence every test request contains verbatim.
+const checkedSentence = "宛名を修正してください";
+
+function legacyCheckOf(reply: unknown): Record<string, unknown> | undefined {
+  let value: unknown = reply;
+  if (typeof reply === "string") {
+    try {
+      value = JSON.parse(reply);
+    } catch {
+      return undefined;
+    }
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "requestedOutcome" in value &&
+    "verdicts" in value
+  )
+    return value as Record<string, unknown>;
+  return undefined;
+}
+
+function expandChecks(replies: unknown[], sentence: string): unknown[] {
+  return replies.flatMap((reply) => {
+    const check = legacyCheckOf(reply);
+    if (check === undefined) return [reply];
+    const verdicts = check.verdicts as {
+      entry: number;
+      contradicting: boolean;
+    }[];
+    return [
+      JSON.stringify({
+        required: [{ sentence, state: "the address is corrected" }],
+        entries: verdicts.map((verdict) => ({
+          entry: verdict.entry,
+          addedMethod: "",
+        })),
+      }),
+      JSON.stringify({
+        entries: verdicts.map((verdict) => ({
+          entry: verdict.entry,
+          required: "the address is corrected",
+          entrySays: "the address is corrected",
+          conflict: verdict.contradicting,
+        })),
+      }),
+      JSON.stringify(
+        "supported" in check ? { supported: check.supported } : {},
+      ),
+    ];
+  });
+}
+
+function scriptedAi(scripted: unknown[], sentence = checkedSentence) {
+  const replies = expandChecks(scripted, sentence);
   const calls: { model: string; input: unknown }[] = [];
   return {
     calls,
@@ -27,7 +92,48 @@ function scriptedAi(replies: unknown[]) {
   };
 }
 
-function scriptedAiResults(results: unknown[]) {
+// Expands a legacy check inside a chat-completions result or a response object
+// the same way scriptedAi expands a plain reply.
+function expandCheckResults(results: unknown[]): unknown[] {
+  return results.flatMap((result) => {
+    if (typeof result !== "object" || result === null) return [result];
+    const value = result as {
+      choices?: { message?: { content?: unknown } }[];
+      response?: unknown;
+    };
+    const content = value.choices?.[0]?.message?.content;
+    if (content !== undefined) {
+      return expandChecks([content], checkedSentence).map((reply) => ({
+        ...value,
+        choices: [
+          {
+            ...value.choices?.[0],
+            message: { ...value.choices?.[0]?.message, content: reply },
+          },
+        ],
+      }));
+    }
+    if (value.response !== undefined) {
+      return expandChecks([value.response], checkedSentence).map((reply) => ({
+        ...value,
+        response: reply,
+      }));
+    }
+    return [result];
+  });
+}
+
+function inputAt(
+  calls: { model: string; input: unknown }[],
+  index: number,
+): unknown {
+  const call = calls[index];
+  if (!call) throw new Error(`missing model call ${index}`);
+  return call.input;
+}
+
+function scriptedAiResults(scripted: unknown[]) {
+  const results = expandCheckResults(scripted);
   const calls: { model: string; input: unknown }[] = [];
   return {
     calls,
@@ -122,8 +228,8 @@ describe("WorkersAiDraftingModel", () => {
       ],
     });
     expect(queries).toHaveLength(1);
-    expect(calls).toHaveLength(3);
-    const checkCall = calls[2];
+    expect(calls).toHaveLength(5);
+    const checkCall = calls[4];
     if (!checkCall) throw new Error("missing check call");
     expect((checkCall.input as { max_tokens: number }).max_tokens).toBe(8000);
   });
@@ -245,7 +351,7 @@ describe("WorkersAiDraftingModel", () => {
     await expect(session.nextStep([])).resolves.toMatchObject({
       kind: "submit",
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
   });
 
   it("uses gpt-oss-120b as the default model", async () => {
@@ -1005,7 +1111,7 @@ describe("WorkersAiDraftingModel", () => {
       kind: "submit",
       items: [{ category: "requirement", content: "search-keyword" }],
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
   });
 
   it("accepts Japanese requirements when another category has no Japanese characters", async () => {
@@ -1033,7 +1139,7 @@ describe("WorkersAiDraftingModel", () => {
         },
       ],
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
   });
 
   it.each([
@@ -1124,8 +1230,8 @@ describe("WorkersAiDraftingModel", () => {
           },
         ],
       });
-      expect(calls).toHaveLength(2);
-      const checkInput = calls[1]?.input as {
+      expect(calls).toHaveLength(4);
+      const checkInput = calls[3]?.input as {
         messages: { role: string; content: string }[];
         response_format: unknown;
       };
@@ -1160,16 +1266,9 @@ describe("WorkersAiDraftingModel", () => {
         type: "json_schema",
         json_schema: {
           type: "object",
-          required: ["requestedOutcome", "verdicts", "supported"],
+          required: ["supported"],
           additionalProperties: false,
           properties: {
-            requestedOutcome: { type: "string" },
-            verdicts: {
-              type: "array",
-              items: expect.objectContaining({
-                required: ["entry", "conflictingClause", "contradicting"],
-              }),
-            },
             supported: {
               type: "array",
               items: expect.objectContaining({
@@ -1215,7 +1314,7 @@ describe("WorkersAiDraftingModel", () => {
       kind: "submit",
       items: [{ sectionIds: [] }],
     });
-    expect(JSON.stringify(calls[1]?.input)).not.toContain("never-returned");
+    expect(JSON.stringify(calls[3]?.input)).not.toContain("never-returned");
   });
 
   it("checks an accepted submit even when no item cites a returned section", async () => {
@@ -1246,8 +1345,8 @@ describe("WorkersAiDraftingModel", () => {
         },
       ]),
     ).resolves.toMatchObject({ kind: "submit" });
-    expect(calls).toHaveLength(2);
-    const checkCall = calls[1];
+    expect(calls).toHaveLength(4);
+    const checkCall = calls[3];
     if (!checkCall) throw new Error("missing check call");
     expect(
       JSON.parse(
@@ -1345,7 +1444,7 @@ describe("WorkersAiDraftingModel", () => {
     ).rejects.toThrow("Workers AI stopped for length");
   });
 
-  it("sends the exact contradiction check prompt and the drafting prohibition", async () => {
+  it("sends the method, conflict and grounding prompts in that order and the drafting instruction", async () => {
     const { ai, calls } = scriptedAi([
       '{"action":"search","queries":["宛名"]}',
       '{"action":"submit","items":[{"category":"requirement","content":"宛名を変更する","sectionIds":[],"effortDays":null}]}',
@@ -1357,23 +1456,33 @@ describe("WorkersAiDraftingModel", () => {
     );
 
     await session.nextStep([]);
-    await session.nextStep([
-      {
-        callId: "search-1-0",
-        sections: [],
-      },
-    ]);
+    await session.nextStep([{ callId: "search-1-0", sections: [] }]);
 
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5);
+    const messagesOf = (index: number) =>
+      (inputAt(calls, index) as { messages: { content: string }[] }).messages;
+    const systemOf = (index: number) => messagesOf(index)[0]?.content;
+    expect(systemOf(0)).toContain(
+      "Do not decide how to make the change. A test viewpoint states its expected result in the same direction as the request sentence.",
+    );
+    expect(systemOf(2)).toBe(METHOD_CHECK_SYSTEM_PROMPT);
+    expect(systemOf(3)).toBe(CONFLICT_CHECK_SYSTEM_PROMPT);
+    expect(systemOf(4)).toBe(GROUNDING_CHECK_SYSTEM_PROMPT);
+    expect(
+      (inputAt(calls, 2) as { response_format: unknown }).response_format,
+    ).toEqual({ type: "json_schema", json_schema: methodCheckSchema });
   });
 
   it("drops a drafted item that contradicts the request before saving it", async () => {
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"保護された本番ブランチへ直接送信しない","sectionIds":[],"effortDays":null},{"category":"requirement","content":"保護された本番ブランチへ直接送信せず、ブランチ保護を回避する","sectionIds":[],"effortDays":null}]}';
-    const { ai } = scriptedAi([
-      submit,
-      '{"requestedOutcome":"Keep the protected branch and do not bypass its protection.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"ブランチ保護を回避する","contradicting":true}],"supported":[]}',
-    ]);
+    const { ai } = scriptedAi(
+      [
+        submit,
+        '{"requestedOutcome":"Keep the protected branch and do not bypass its protection.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false},{"entry":1,"conflictingClause":"ブランチ保護を回避する","contradicting":true}],"supported":[]}',
+      ],
+      "保護された本番ブランチへ直接送信せず、ブランチ保護を維持してリリースしてください",
+    );
     const session = new WorkersAiDraftingModel(ai).startSession(
       {
         ...request,
@@ -1436,7 +1545,7 @@ describe("WorkersAiDraftingModel", () => {
         },
       ],
     });
-    const checkCall = calls[1];
+    const checkCall = calls[3];
     if (!checkCall) throw new Error("missing check call");
     const checkUserContent = (
       checkCall.input as { messages: { content: string }[] }
@@ -1497,9 +1606,9 @@ describe("WorkersAiDraftingModel", () => {
   it("caps request text and check prompts within the per-draft bounds", async () => {
     const prefix = `依頼タイトル: ${request.title}\n本文: `;
     const suffix = `\nシステム: ${request.systemLabel}`;
-    const maximumLengthRequest = "x".repeat(
-      11500 - prefix.length - suffix.length,
-    );
+    const maximumLengthRequest = `${checkedSentence}${"x".repeat(
+      11500 - prefix.length - suffix.length - checkedSentence.length,
+    )}`;
     const submit =
       '{"action":"submit","items":[{"category":"requirement","content":"保管条件を確認する","sectionIds":[],"effortDays":null}]}';
     const { ai, calls } = scriptedAi([
@@ -1515,9 +1624,9 @@ describe("WorkersAiDraftingModel", () => {
     );
 
     await session.nextStep([]);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     const draftingCall = calls[0];
-    const checkCall = calls[1];
+    const checkCall = calls[3];
     if (!draftingCall || !checkCall) throw new Error("missing model call");
     const draftingMessages = (
       draftingCall.input as { messages: { content: string }[] }
@@ -1565,13 +1674,13 @@ describe("WorkersAiDraftingModel", () => {
           conflictingClause: "",
           contradicting: false,
         })),
-        supported: Array.from({ length: 7 }, (_, pair) => ({
+        supported: Array.from({ length: 8 }, (_, pair) => ({
           pair,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
       }),
       JSON.stringify({
-        supported: [7, 8, 9].map((pair) => ({
+        supported: [8, 9].map((pair) => ({
           pair,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
@@ -1612,8 +1721,8 @@ describe("WorkersAiDraftingModel", () => {
         })),
       ],
     });
-    expect(calls).toHaveLength(3);
-    const checkPayloads = calls.slice(1).map((call) => {
+    expect(calls).toHaveLength(5);
+    const checkPayloads = calls.slice(3).map((call) => {
       const messages = (call.input as { messages: { content: string }[] })
         .messages;
       expect(
@@ -1636,7 +1745,7 @@ describe("WorkersAiDraftingModel", () => {
         (call) =>
           (call.input as { reasoning_effort?: string }).reasoning_effort,
       ),
-    ).toEqual(["low", "medium", "medium"]);
+    ).toEqual(["low", "medium", "medium", "medium", "medium"]);
   });
 
   it("throws before checking when request and entries exceed the check budget", async () => {
@@ -1723,7 +1832,7 @@ describe("WorkersAiDraftingModel", () => {
       noSectionSearch,
     );
     await session.nextStep([]);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     for (const call of calls) {
       expect(call.model).toBe("@cf/openai/gpt-oss-120b");
       expect(Object.keys(call.input as object).sort()).toEqual([
@@ -1758,7 +1867,7 @@ describe("WorkersAiDraftingModel", () => {
 
     await session.nextStep([]);
 
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     expect(
       calls.every(
         (call) =>
@@ -1835,5 +1944,248 @@ describe("WorkersAiDraftingModel", () => {
         { sectionIds: kept ? ["s1"] : [], quotes: kept ? { s1: quote } : {} },
       ],
     });
+  });
+
+  it("drops an item that names a way to make the change unless a cited section states it", async () => {
+    const section = {
+      id: "s1",
+      documentTitle: "仕様書",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "帳票の宛名欄はドロップダウンで選ぶ。",
+    };
+    const { ai, calls } = scriptedAi([
+      '{"action":"search","queries":["宛名"]}',
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          {
+            content: "宛名をテキストで直接入力する",
+            sectionIds: [],
+            effortDays: null,
+          },
+          { content: "宛名を一覧から選ぶ", sectionIds: [], effortDays: null },
+        ],
+        affected_scope: [
+          {
+            content: "帳票の宛名欄を変更する",
+            sectionIds: ["s1"],
+            effortDays: null,
+          },
+        ],
+        test_viewpoint: [
+          { content: "宛名の表示を確認する", sectionIds: [], effortDays: null },
+        ],
+        estimate: [{ content: "見積もる", sectionIds: [], effortDays: 1 }],
+      }),
+      JSON.stringify({
+        required: [
+          {
+            sentence: "宛名を修正してください",
+            state: "the name is corrected",
+          },
+        ],
+        entries: [
+          { entry: 0, addedMethod: "テキストで直接入力" },
+          { entry: 1, addedMethod: "" },
+          { entry: 2, addedMethod: "ドロップダウン" },
+          { entry: 3, addedMethod: "確認" },
+          { entry: 4, addedMethod: "" },
+        ],
+      }),
+      JSON.stringify({
+        entries: [0, 1, 2, 3, 4].map((entry) => ({
+          entry,
+          required: "the name is corrected",
+          entrySays: "the name is corrected",
+          conflict: false,
+        })),
+      }),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const drops: DraftingDrop[] = [];
+    const session = new WorkersAiDraftingModel(ai, "model-a", (drop) =>
+      drops.push(drop),
+    ).startSession(request, noSectionSearch);
+
+    await session.nextStep([]);
+    await expect(
+      session.nextStep([{ callId: "search-1-0", sections: [section] }]),
+    ).resolves.toMatchObject({
+      kind: "submit",
+      items: [
+        { category: "requirement", content: "宛名を一覧から選ぶ" },
+        { category: "affected_scope", content: "帳票の宛名欄を変更する" },
+        { category: "test_viewpoint", content: "宛名の表示を確認する" },
+        { category: "estimate", content: "見積もる" },
+      ],
+    });
+    expect(calls).toHaveLength(5);
+    expect(drops).toEqual([
+      {
+        category: "requirement",
+        content: "宛名をテキストで直接入力する",
+        reason: "names a way to make the change that the request does not name",
+      },
+    ]);
+  });
+
+  it("checks the request sentence that names a quoted test and drops the items that conflict with it", async () => {
+    const body = "宛名を修正してください。「宛名の変更」テストが成功すること。";
+    const quotedSentence = "「宛名の変更」テストが成功すること。";
+    const { ai, calls } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          { content: "宛名を変更する", sectionIds: [], effortDays: null },
+          { content: "宛名を変更しない", sectionIds: [], effortDays: null },
+        ],
+      }),
+      JSON.stringify({
+        required: [
+          {
+            sentence: "宛名を修正してください",
+            state: "the name is corrected",
+          },
+          { sentence: quotedSentence, state: "the rename test passes" },
+        ],
+        entries: [
+          { entry: 0, addedMethod: "" },
+          { entry: 1, addedMethod: "" },
+        ],
+      }),
+      JSON.stringify({
+        entries: [
+          {
+            entry: 0,
+            required: "the rename test passes",
+            entrySays: "the name is changed",
+            conflict: false,
+          },
+          {
+            entry: 1,
+            required: "the rename test passes",
+            entrySays: "the name is not changed",
+            conflict: true,
+          },
+        ],
+      }),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const drops: DraftingDrop[] = [];
+    const session = new WorkersAiDraftingModel(ai, "model-a", (drop) =>
+      drops.push(drop),
+    ).startSession({ ...request, body }, noSectionSearch);
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [{ category: "requirement", content: "宛名を変更する" }],
+    });
+    const conflictMessages = (
+      inputAt(calls, 2) as { messages: { content: string }[] }
+    ).messages;
+    const conflictInput = JSON.parse(conflictMessages[1]?.content ?? "") as {
+      sentence: string;
+    };
+    expect(conflictInput.sentence).toBe(quotedSentence);
+    expect(drops).toEqual([
+      {
+        category: "requirement",
+        content: "宛名を変更しない",
+        reason: "conflicts with the state the request requires",
+      },
+    ]);
+  });
+
+  it("rejects a method or conflict check whose answers do not match the request and entries", async () => {
+    const submit = JSON.stringify({
+      action: "submit",
+      requirement: [
+        { content: "宛名を変更する", sectionIds: [], effortDays: null },
+        { content: "宛名を保存する", sectionIds: [], effortDays: null },
+      ],
+    });
+    const methodEntries = [
+      { entry: 0, addedMethod: "" },
+      { entry: 1, addedMethod: "" },
+    ];
+    const conflictEntries = [0, 1].map((entry) => ({
+      entry,
+      required: "the name is corrected",
+      entrySays: "the name is corrected",
+      conflict: false,
+    }));
+    const cases = [
+      {
+        name: "a required sentence that the request does not contain",
+        method: {
+          required: [{ sentence: "存在しない文", state: "x" }],
+          entries: methodEntries,
+        },
+        conflict: { entries: conflictEntries },
+      },
+      {
+        name: "a method answer for one entry only",
+        method: {
+          required: [{ sentence: "宛名を修正してください", state: "x" }],
+          entries: [methodEntries[0]],
+        },
+        conflict: { entries: conflictEntries },
+      },
+      {
+        name: "a conflict answer that repeats an entry",
+        method: {
+          required: [{ sentence: "宛名を修正してください", state: "x" }],
+          entries: methodEntries,
+        },
+        conflict: { entries: [conflictEntries[0], conflictEntries[0]] },
+      },
+    ];
+    for (const testCase of cases) {
+      const { ai } = scriptedAi([
+        submit,
+        JSON.stringify(testCase.method),
+        JSON.stringify(testCase.conflict),
+        JSON.stringify({ supported: [] }),
+      ]);
+      const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+        request,
+        noSectionSearch,
+      );
+      await expect(session.nextStep([]), testCase.name).rejects.toThrow(
+        "invalid draft check",
+      );
+    }
+  });
+
+  it("stops a draft at the call limit before the next model call", async () => {
+    const section = {
+      id: "s",
+      documentTitle: "仕様書",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "本文",
+    };
+    const items = Array.from({ length: 12 }, (_, index) => ({
+      category: "requirement",
+      content: `要件${index}${"a".repeat(9000)}`,
+      sectionIds: [],
+      effortDays: null,
+    }));
+    const { ai, calls } = scriptedAi([
+      JSON.stringify({ action: "submit", items }),
+      ...Array.from({ length: 10 }, (_, entry) =>
+        JSON.stringify({ selections: [{ entry, sectionId: "none" }] }),
+      ),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      async () => [section],
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow(
+      "Workers AI draft exceeded call limit",
+    );
+    expect(calls).toHaveLength(11);
   });
 });
