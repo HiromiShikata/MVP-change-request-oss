@@ -3,9 +3,14 @@ import type {
   DraftingModel,
   DraftingRequest,
   DraftingSearchResult,
+  DraftingSectionSearch,
   DraftingSession,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
+import {
+  citationSelectionSchema,
+  selectDraftingCitations,
+} from "./citationSelection";
 import {
   CITATION_CHECK_SYSTEM_PROMPT,
   checkedDraft,
@@ -22,7 +27,7 @@ export type WorkersAiBinding = {
 export const WORKERS_AI_DRAFTING_MODEL = "@cf/openai/gpt-oss-120b";
 const GPT_OSS_MODEL = "@cf/openai/gpt-oss-120b";
 const MAX_OUTPUT_TOKENS = 4000;
-const MAX_MODEL_CALLS_PER_DRAFT = 7;
+const MAX_MODEL_CALLS_PER_DRAFT = 9;
 const MAX_INITIAL_REQUEST_CHARACTERS = 6000;
 const MAX_CHECK_PROMPT_CHARACTERS = 18000;
 const MAX_CONTEXT_CHARACTERS = 16000;
@@ -33,7 +38,8 @@ const systemPrompt = [
   "You draft change-request items for a Japanese software maintenance team.",
   "Reply with exactly one JSON object and nothing else.",
   'To search the document sections, reply {"action":"search","queries":["keyword", ...]} with at most 8 short keywords.',
-  'To submit the draft, reply {"action":"submit","requirement":[entry, ...],"affected_scope":[entry, ...],"test_viewpoint":[entry, ...],"estimate":[entry, ...]} where an entry is {"content":"Japanese text","sectionIds":["section id from the search results"],"effortDays":number or null}.',
+  'To submit the draft, reply {"action":"submit","requirement":[entry, ...],"affected_scope":[entry, ...],"test_viewpoint":[entry, ...],"estimate":[entry, ...]} where an entry is {"content":"Japanese text","sectionIds":["section id from the search results"],"keywords":["search word", ...],"effortDays":number or null}.',
+  "keywords contains 2 to 5 search words in the language of the reference document sections found, naming the subject of the entry.",
   "Submit at least one item for each of the four categories.",
   "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
   "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
@@ -81,10 +87,11 @@ function modelInput(
 function draftingSchema(forceSubmit: boolean) {
   const entry = {
     type: "object",
-    required: ["content", "sectionIds", "effortDays"],
+    required: ["content", "sectionIds", "keywords", "effortDays"],
     properties: {
       content: { type: "string" },
       sectionIds: { type: "array", items: { type: "string" } },
+      keywords: { type: "array", items: { type: "string" }, maxItems: 5 },
       effortDays: { type: ["number", "null"] },
     },
   };
@@ -127,7 +134,10 @@ export class WorkersAiDraftingModel implements DraftingModel {
     private readonly model: string = WORKERS_AI_DRAFTING_MODEL,
   ) {}
 
-  startSession(request: DraftingRequest): DraftingSession {
+  startSession(
+    request: DraftingRequest,
+    sectionSearch: DraftingSectionSearch,
+  ): DraftingSession {
     const requestPrefix = `依頼タイトル: ${request.title}\n本文: `;
     const requestSuffix = `\nシステム: ${request.systemLabel ?? "未指定"}`;
     const completeRequest = `${requestPrefix}${request.body}${requestSuffix}`;
@@ -347,9 +357,20 @@ export class WorkersAiDraftingModel implements DraftingModel {
         };
         const itemsForSubmit = (reply: Record<string, unknown>) => {
           if (Array.isArray(reply.items)) {
-            return reply.items.map((entry) =>
-              proposal({ ...record(entry), quotes: {} }),
-            );
+            return reply.items.map((entry) => {
+              const entryRecord = record(entry);
+              return {
+                item: proposal({ ...entryRecord, quotes: {} }),
+                keywords: Array.isArray(entryRecord.keywords)
+                  ? entryRecord.keywords
+                      .filter(
+                        (keyword): keyword is string =>
+                          typeof keyword === "string",
+                      )
+                      .slice(0, 5)
+                  : [],
+              };
+            });
           }
           const categoryEntries = [
             ["requirement", reply.requirement],
@@ -364,16 +385,28 @@ export class WorkersAiDraftingModel implements DraftingModel {
             if (!Array.isArray(entries)) throw new Error("invalid submit");
             return entries.map((entry) => {
               const entryRecord = record(entry);
-              return proposal({
-                ...entryRecord,
-                category,
-                quotes: {},
-              });
+              return {
+                item: proposal({
+                  ...entryRecord,
+                  category,
+                  quotes: {},
+                }),
+                keywords: Array.isArray(entryRecord.keywords)
+                  ? entryRecord.keywords
+                      .filter(
+                        (keyword): keyword is string =>
+                          typeof keyword === "string",
+                      )
+                      .slice(0, 5)
+                  : [],
+              };
             });
           });
         };
         const { text, reply } = await runReply(input);
-        let items = reply.action === "submit" ? itemsForSubmit(reply) : [];
+        const parsedItems =
+          reply.action === "submit" ? itemsForSubmit(reply) : [];
+        let items = parsedItems.map(({ item }) => item);
         assistantHistory.push(truncate(text, MAX_ASSISTANT_HISTORY_CHARACTERS));
         if (reply.action === "search") {
           if (forceSubmit) throw new Error("invalid drafting action");
@@ -392,11 +425,6 @@ export class WorkersAiDraftingModel implements DraftingModel {
           if (!items.length) {
             return { kind: "submit", items };
           }
-          const citationPairs = items.flatMap((item, itemIndex) =>
-            item.sectionIds.flatMap((sectionId) =>
-              knownSections.has(sectionId) ? [{ itemIndex, sectionId }] : [],
-            ),
-          );
           const entries = items.map((item, entry) => ({
             entry,
             content: item.content,
@@ -444,6 +472,36 @@ export class WorkersAiDraftingModel implements DraftingModel {
               (total, message) => total + message.content.length,
               0,
             );
+          const keywords = parsedItems.map(({ keywords }) => keywords);
+          const selected = await selectDraftingCitations(
+            items,
+            keywords,
+            sectionSearch,
+            async (system, user) => {
+              const result = await runReply({
+                ...modelInput(
+                  this.model,
+                  [
+                    { role: "system", content: system },
+                    { role: "user", content: user },
+                  ],
+                  citationSelectionSchema,
+                  "low",
+                ),
+              });
+              return result.reply;
+            },
+          );
+          for (const section of selected.sections) {
+            if (!knownSections.has(section.id))
+              knownSections.set(section.id, { callId: "citation", section });
+          }
+          items = selected.items;
+          const citationPairs = items.flatMap((item, itemIndex) =>
+            item.sectionIds.flatMap((sectionId) =>
+              knownSections.has(sectionId) ? [{ itemIndex, sectionId }] : [],
+            ),
+          );
           const basePayload = buildPayload(true, []);
           if (checkCharacterCount(basePayload) > MAX_CHECK_PROMPT_CHARACTERS)
             throw new Error("Workers AI draft is too large to check");
@@ -467,6 +525,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               checkSchema,
               "medium",
             ),
+            max_tokens: 8000,
           });
           const check = checkedDraft(firstCheck.reply, items, "Workers AI");
           const supported = new Map<number, string>();

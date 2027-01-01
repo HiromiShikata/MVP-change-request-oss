@@ -1,8 +1,77 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicDraftingModel } from "./anthropicDraftingModel";
 
+const noSectionSearch = async () => [];
+const section = {
+  id: "section-a",
+  documentTitle: "Specification",
+  documentKind: "specification" as const,
+  location: "1",
+  body: "The invoice address is displayed on the invoice.",
+};
+
 describe("AnthropicDraftingModel", () => {
+  it("propagates citation selection API errors unchanged", async () => {
+    const selectionError = new TypeError("Body has already been read");
+    let callCount = 0;
+    const fetch = vi.fn(async () => {
+      callCount += 1;
+      if (callCount === 1)
+        return Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "search",
+              name: "search_document_sections",
+              input: { query: "query" },
+            },
+          ],
+        });
+      return Response.json({
+        stop_reason: "tool_use",
+        content: [
+          {
+            type: "tool_use",
+            id: "submit",
+            name: "submit_draft",
+            input: {
+              items: [
+                {
+                  category: "requirement",
+                  content: "Requirement",
+                  citations: [],
+                  keywords: ["Requirement", "invoice"],
+                  effortDays: null,
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+    const model = new AnthropicDraftingModel("fake-key", fetch);
+    const session = model.startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      async () => [section],
+    );
+
+    const client = (model as unknown as { client: Anthropic }).client;
+    vi.spyOn(client.messages, "create").mockRejectedValue(selectionError);
+    await session.nextStep([]);
+    const actualError = await session
+      .nextStep([
+        {
+          callId: "search",
+          sections: [section],
+        },
+      ])
+      .catch((error: unknown) => error);
+    expect(actualError).toBe(selectionError);
+  });
+
   it("sends strict tools and maps search and submit tool calls", async () => {
     const calls: Request[] = [];
     const fetch = vi.fn(
@@ -15,7 +84,7 @@ describe("AnthropicDraftingModel", () => {
             content: [
               {
                 type: "text",
-                text: '{"contradicting":[],"supported":[{"pair":0,"quote":"A sufficiently long cited sentence."}]}',
+                text: '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[{"pair":0,"quote":"A sufficiently long cited sentence."}]}',
               },
             ],
           });
@@ -61,12 +130,15 @@ describe("AnthropicDraftingModel", () => {
       },
     );
     const model = new AnthropicDraftingModel("fake-anthropic-key", fetch);
-    const session = model.startSession({
-      model: "claude-test",
-      title: "依頼",
-      body: "本文",
-      systemLabel: null,
-    });
+    const session = model.startSession(
+      {
+        model: "claude-test",
+        title: "依頼",
+        body: "本文",
+        systemLabel: null,
+      },
+      noSectionSearch,
+    );
     const search = await session.nextStep([]);
     expect(search).toEqual({
       kind: "search",
@@ -161,12 +233,15 @@ describe("AnthropicDraftingModel", () => {
         });
       },
     );
-    const session = new AnthropicDraftingModel("fake-key", fetch).startSession({
-      model: "m",
-      title: "t",
-      body: "b",
-      systemLabel: null,
-    });
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      {
+        model: "m",
+        title: "t",
+        body: "b",
+        systemLabel: null,
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     expect(body.tools).toEqual(
       expect.arrayContaining([
@@ -255,7 +330,10 @@ describe("AnthropicDraftingModel", () => {
               {
                 type: "text",
                 text: JSON.stringify({
-                  contradicting: [],
+                  requestedOutcome: "Keep the requested behavior.",
+                  verdicts: [
+                    { entry: 0, conflictingClause: "", contradicting: false },
+                  ],
                   supported: [{ pair: 0, quote }],
                 }),
               },
@@ -293,7 +371,10 @@ describe("AnthropicDraftingModel", () => {
       const session = new AnthropicDraftingModel(
         "fake-key",
         fetch,
-      ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+      ).startSession(
+        { model: "m", title: "t", body: "b", systemLabel: null },
+        noSectionSearch,
+      );
       await session.nextStep([]);
       const result = await session.nextStep([
         {
@@ -364,12 +445,15 @@ describe("AnthropicDraftingModel", () => {
       },
     );
     const model = new AnthropicDraftingModel("fake-key", fetch);
-    const session = model.startSession({
-      model: "claude-test",
-      title: "title",
-      body: "body",
-      systemLabel: "system",
-    });
+    const session = model.startSession(
+      {
+        model: "claude-test",
+        title: "title",
+        body: "body",
+        systemLabel: "system",
+      },
+      noSectionSearch,
+    );
     await session.nextStep([]);
     await session.nextStep([
       { callId: "a", sections: [] },
@@ -398,7 +482,10 @@ describe("AnthropicDraftingModel", () => {
     const stopSession = new AnthropicDraftingModel(
       "fake-key",
       stopFetch,
-    ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+    ).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
     await expect(stopSession.nextStep([])).rejects.toThrow();
     const invalidFetch = vi.fn(async () =>
       Response.json({
@@ -416,7 +503,10 @@ describe("AnthropicDraftingModel", () => {
     const invalidSession = new AnthropicDraftingModel(
       "fake-key",
       invalidFetch,
-    ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+    ).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
     await expect(invalidSession.nextStep([])).rejects.toThrow();
 
     const invalidSearchFetch = vi.fn(async () =>
@@ -435,7 +525,10 @@ describe("AnthropicDraftingModel", () => {
     const invalidSearchSession = new AnthropicDraftingModel(
       "fake-key",
       invalidSearchFetch,
-    ).startSession({ model: "m", title: "t", body: "b", systemLabel: null });
+    ).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
     await expect(invalidSearchSession.nextStep([])).rejects.toThrow();
   });
 });

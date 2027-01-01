@@ -8,8 +8,13 @@ import type {
   DraftingModel,
   DraftingRequest,
   DraftingSearchResult,
+  DraftingSectionSearch,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
+import {
+  citationSelectionSchema,
+  selectDraftingCitations,
+} from "./citationSelection";
 import {
   CITATION_CHECK_SYSTEM_PROMPT,
   checkedDraft,
@@ -40,7 +45,7 @@ export class AnthropicDraftingModel implements DraftingModel {
         : {}),
     });
   }
-  startSession(request: DraftingRequest) {
+  startSession(request: DraftingRequest, sectionSearch: DraftingSectionSearch) {
     const sectionBodies = new Map<string, string>();
     const messages: Anthropic.MessageParam[] = [
       {
@@ -118,12 +123,21 @@ export class AnthropicDraftingModel implements DraftingModel {
                               additionalProperties: false,
                             },
                           },
+                          keywords: {
+                            type: "array",
+                            items: { type: "string" },
+                            minItems: 2,
+                            maxItems: 5,
+                            description:
+                              "2 to 5 search words in the language of the reference document sections found, naming the subject of this entry",
+                          },
                           effortDays: { type: ["number", "null"] },
                         },
                         required: [
                           "category",
                           "content",
                           "citations",
+                          "keywords",
                           "effortDays",
                         ],
                         additionalProperties: false,
@@ -149,7 +163,7 @@ export class AnthropicDraftingModel implements DraftingModel {
         if (submit) {
           const input = record(submit.input);
           if (!Array.isArray(input.items)) throw new Error("invalid draft");
-          const items = input.items.map((item) => {
+          const parsedItems = input.items.map((item) => {
             const entry = record(item);
             if (!Array.isArray(entry.citations))
               throw new Error("invalid draft");
@@ -164,21 +178,66 @@ export class AnthropicDraftingModel implements DraftingModel {
                   : [];
               }),
             );
-            return proposal({
-              ...entry,
-              sectionIds: Object.keys(quotes),
-              quotes,
-            });
+            return {
+              item: proposal({
+                ...entry,
+                sectionIds: Object.keys(quotes),
+                quotes,
+              }),
+              keywords: Array.isArray(entry.keywords)
+                ? entry.keywords
+                    .filter(
+                      (keyword): keyword is string =>
+                        typeof keyword === "string",
+                    )
+                    .slice(0, 5)
+                : [],
+            };
           });
+          const items = parsedItems.map(({ item }) => item);
           if (!items.length) return { kind: "submit", items };
+          const keywords = parsedItems.map(({ keywords }) => keywords);
+          const selected = await selectDraftingCitations(
+            items,
+            keywords,
+            sectionSearch,
+            async (system, user) => {
+              const selectionResponse = (await this.client.messages.create({
+                model: request.model,
+                max_tokens: 4000,
+                system,
+                output_config: {
+                  format: {
+                    type: "json_schema",
+                    schema: citationSelectionSchema,
+                  },
+                },
+                messages: [{ role: "user", content: user }],
+              })) as Message;
+              const selectionText = selectionResponse.content
+                .filter((block) => block.type === "text")
+                .map((block) => block.text)
+                .join("");
+              try {
+                const start = selectionText.indexOf("{");
+                const end = selectionText.lastIndexOf("}");
+                if (start < 0 || end <= start) throw new Error("invalid");
+                return JSON.parse(selectionText.slice(start, end + 1));
+              } catch {
+                throw new Error("invalid citation selection");
+              }
+            },
+          );
+          for (const section of selected.sections)
+            sectionBodies.set(section.id, section.body);
           const { pairs, payload } = citationCheckPayload(
             `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
-            items,
+            selected.items,
             sectionBodies,
           );
           const checkResponse = await this.client.messages.create({
             model: request.model,
-            max_tokens: 4000,
+            max_tokens: 8000,
             system: CITATION_CHECK_SYSTEM_PROMPT,
             output_config: {
               format: { type: "json_schema", schema: checkSchema },
@@ -204,7 +263,7 @@ export class AnthropicDraftingModel implements DraftingModel {
           } catch {
             throw new Error("invalid draft check");
           }
-          const check = checkedDraft(checkReply, items, "Anthropic");
+          const check = checkedDraft(checkReply, selected.items, "Anthropic");
           const supported = new Map<number, string>();
           for (const { pair, quote } of check.supported) {
             const citation = pairs[pair];
@@ -215,7 +274,7 @@ export class AnthropicDraftingModel implements DraftingModel {
           return {
             kind: "submit",
             items: check.select(
-              items.map((item, itemIndex) => {
+              selected.items.map((item, itemIndex) => {
                 const quotes = Object.fromEntries(
                   pairs.flatMap((citation, pair) => {
                     const quote = supported.get(pair);
