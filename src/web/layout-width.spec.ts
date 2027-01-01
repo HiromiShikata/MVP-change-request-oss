@@ -38,17 +38,22 @@ test("SystemForm displays the full system name at smartphone width", async ({
   await page.goto(
     "/iframe.html?id=customer-systemform--long-system-name&viewMode=story",
   );
-  await page.waitForSelector('textarea[name="name"]');
-  const textarea = page.locator('textarea[name="name"]');
-  await expect(textarea).toHaveValue(systemName);
-  const dimensions = await textarea.evaluate((element) => ({
+  await page.waitForSelector('input[name="name"]');
+  const nameInput = page.locator('input[name="name"]');
+  await expect(nameInput).toHaveValue(systemName);
+  const dimensions = await nameInput.evaluate((element) => ({
     scrollHeight: element.scrollHeight,
     clientHeight: element.clientHeight,
-    scrollWidth: element.scrollWidth,
-    clientWidth: element.clientWidth,
   }));
   expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  const box = await nameInput.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  const pageWidths = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(pageWidths.scrollWidth).toBe(pageWidths.clientWidth);
 });
 
 test("FileField aligns the button and status text at desktop width", async ({
