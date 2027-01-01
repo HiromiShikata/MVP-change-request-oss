@@ -2,4 +2,21 @@
 set -e
 npm run lint
 npm run typecheck
-npx vitest run --changed origin/main
+
+# Tests that start a Cloudflare runtime (wrangler dev) or a D1 server run only in the
+# GitHub Actions job `ci`, which runs the same --changed selection on pull requests.
+# The CLI --exclude flag does not reach the unit project, so the runtime file is
+# removed from the selected unit files here and the rest are passed as file filters.
+runtime_test=src/worker/apiRouteLocalRuntime.test.ts
+listed=$(npx vitest list --changed origin/main --project unit --filesOnly)
+files=""
+for path in $(printf '%s\n' "$listed" | sed -n 's/^\[unit\] //p'); do
+  if [ "$path" != "$runtime_test" ]; then
+    files="$files $path"
+  fi
+done
+if [ -z "$files" ]; then
+  echo "pre-push: no related unit test to run"
+  exit 0
+fi
+npx vitest run --project unit $files
