@@ -232,7 +232,29 @@ describe("navigation and public routes", () => {
       expect(
         await screen.findByRole(
           "heading",
-          { name: "個人情報の取り扱い" },
+          { name: "プライバシーポリシー" },
+          { timeout: 10000 },
+        ),
+      ).toBeTruthy();
+
+      window.history.replaceState(null, "", "/terms");
+      cleanup();
+      render(<App />);
+      expect(
+        await screen.findByRole(
+          "heading",
+          { name: "利用規約" },
+          { timeout: 10000 },
+        ),
+      ).toBeTruthy();
+
+      window.history.replaceState(null, "", "/legal/commercial-transaction");
+      cleanup();
+      render(<App />);
+      expect(
+        await screen.findByRole(
+          "heading",
+          { name: "特定商取引法に基づく表示" },
           { timeout: 10000 },
         ),
       ).toBeTruthy();

@@ -1,0 +1,2 @@
+CREATE TABLE subscriptions (tenant_id TEXT PRIMARY KEY, plan_code TEXT NOT NULL CHECK(plan_code IN ('small','middle','large')), status TEXT NOT NULL CHECK(status IN ('awaiting_first_payment','active','suspended','cancellation_reserved','ended')), current_period_start_at TEXT, current_period_end_at TEXT, contract_ended_at TEXT, data_deleted_at TEXT, notification_ids_at_last_occurred_at TEXT NOT NULL DEFAULT '[]', last_notification_occurred_at TEXT, version INTEGER NOT NULL CHECK(version >= 0));
+CREATE INDEX subscriptions_status_idx ON subscriptions(status);

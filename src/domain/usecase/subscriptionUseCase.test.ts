@@ -109,7 +109,12 @@ class MemoryDependencies {
           return {
             fileName: "tenant.zip",
             mediaType: "application/zip",
-            body: new Uint8Array([1]),
+            body: new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new Uint8Array([1]));
+                controller.close();
+              },
+            }),
           };
         },
       },

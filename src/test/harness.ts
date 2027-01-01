@@ -75,6 +75,14 @@ async function resetDatabase(database: D1Database): Promise<void> {
   const statements = tables.results.flatMap((table) => {
     const quoted = `"${table.name.replaceAll('"', '""')}"`;
     const deleteRows = database.prepare(`DELETE FROM ${quoted}`);
+    if (table.name === "audit_logs") {
+      return [
+        database.prepare(
+          "INSERT OR IGNORE INTO audit_log_deletion_permits (tenant_id, granted_at) SELECT DISTINCT tenant_id, '1970-01-01T00:00:00.000Z' FROM audit_logs",
+        ),
+        deleteRows,
+      ];
+    }
     return table.sql?.includes("USING fts5")
       ? [
           deleteRows,
@@ -160,6 +168,17 @@ export async function createTestHarness(): Promise<TestHarness> {
   return { ...shared };
 }
 
+const passwordHashes = new Map<string, Promise<string>>();
+
+function hashPasswordOnce(password: string): Promise<string> {
+  const existing = passwordHashes.get(password);
+  if (existing) return existing;
+  const hash = hashPassword(password);
+  passwordHashes.set(password, hash);
+  hash.catch(() => passwordHashes.delete(password));
+  return hash;
+}
+
 export async function insertUser(
   database: D1Database,
   values: {
@@ -175,7 +194,7 @@ export async function insertUser(
 ): Promise<void> {
   const passwordHash =
     values.passwordHash ??
-    (values.password ? await hashPassword(values.password) : null);
+    (values.password ? await hashPasswordOnce(values.password) : null);
   await database
     .prepare(
       "INSERT INTO users (id, tenant_id, email, name, password_hash, status, is_super_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

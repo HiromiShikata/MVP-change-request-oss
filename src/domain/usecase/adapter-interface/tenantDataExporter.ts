@@ -1,7 +1,7 @@
 export type TenantDataExportFile = {
   fileName: string;
   mediaType: "application/zip";
-  body: Uint8Array;
+  body: ReadableStream<Uint8Array>;
 };
 
 export interface TenantDataExporter {
