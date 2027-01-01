@@ -60,16 +60,15 @@ describe("name input fields carry the server name limit", () => {
       ["organization code", organization.container, "code"],
       ["organization name", organization.container, "name"],
     );
-    const role = render(
-      <RoleForm
-        role={null}
-        permissionScopes={[]}
-        customers={[]}
-        pending={false}
-        failure={null}
-        onSubmit={noop}
-      />,
-    );
+    const roleFormProps = {
+      role: null,
+      permissionScopes: [],
+      customers: [],
+      pending: false,
+      failure: null,
+      onSubmit: noop,
+    };
+    const role = render(<RoleForm {...roleFormProps} />);
     cases.push(["role name", role.container, "name"]);
     const profile = render(
       <ProfileForm
