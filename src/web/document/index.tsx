@@ -99,6 +99,7 @@ function DocumentForm({
           id="document-source"
           name="sourceUrl"
           type="url"
+          maxLength={200}
           defaultValue={document?.sourceUrl ?? ""}
         />
       </div>

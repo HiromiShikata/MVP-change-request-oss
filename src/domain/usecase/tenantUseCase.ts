@@ -115,14 +115,16 @@ export async function tenantSettingsUpdate(
 ): Promise<TenantSettings> {
   const manager = actorRequirePermission(actor, "tenant_settings");
   const name = input.name.trim();
+  const aiModel = input.aiModel?.trim() || null;
   const limit = input.monthlyUsageLimit;
   if (!name || (limit !== null && (!Number.isInteger(limit) || limit < 0))) {
     throw new DomainError("invalid", "入力内容を確認してください");
   }
   requireTextWithinLimit("テナント名", name, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("AI モデル", aiModel, ONE_LINE_TEXT_MAX_LENGTH);
   await dependencies.tenants.updateSettings(manager.tenantId, {
     name,
-    aiModel: input.aiModel?.trim() || null,
+    aiModel,
     monthlyUsageLimit: limit,
   });
   return tenantSettingsOf(dependencies, manager.tenantId);

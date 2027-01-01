@@ -50,6 +50,7 @@ export function TenantSettingsForm({
         name="aiModel"
         defaultValue={settings.aiModel ?? ""}
         required={false}
+        maxLength={200}
       />
       <p className="text-sm text-muted-foreground">
         標準の設定（Workers AI）: この欄は使わず、標準のモデルを使います

@@ -108,6 +108,7 @@ export async function documentCreate(
   if (!DOCUMENT_KINDS.includes(input.kind))
     throw new DomainError("invalid", "資料の種類を指定してください");
   requireTextWithinLimit("資料の題名", input.title, ONE_LINE_TEXT_MAX_LENGTH);
+  requireTextWithinLimit("出典 URL", input.sourceUrl, ONE_LINE_TEXT_MAX_LENGTH);
   const storageBytes = new Uint8Array(input.bytes);
   if (input.sourceUrl && !/^https?:\/\//i.test(input.sourceUrl))
     throw new DomainError("invalid", "出典 URL が不正です");
