@@ -254,6 +254,13 @@ describe("subscription use cases", () => {
     ).rejects.toMatchObject({ kind: "forbidden" });
   });
 
+  it("exports data for an owner of a tenant without a contract", async () => {
+    const memory = new MemoryDependencies();
+    await expect(
+      tenantDataExportRun(memory.dependencies(), owner),
+    ).resolves.toMatchObject({ fileName: "tenant.zip" });
+  });
+
   it("continues deletion after one tenant fails and reports every failure", async () => {
     const memory = new MemoryDependencies();
     memory.subscriptions.set("tenant-failed", {
