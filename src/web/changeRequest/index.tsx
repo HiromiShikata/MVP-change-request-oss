@@ -11,13 +11,18 @@ import {
   formSubmitHandler,
   formText,
 } from "../shared/adapter/presentation/formValues";
+import { navigate } from "../shared/adapter/presentation/navigation";
 import { PageHeading } from "../shared/adapter/presentation/PageHeading";
 import { apiRequest } from "../shared/adapter/repository/apiClient";
 import { useMutation } from "../shared/adapter/repository/useMutation";
 import { useResource } from "../shared/adapter/repository/useResource";
 import { actorCanAccess, routeMatch } from "../shared/domain/route";
 import type { Actor } from "../shared/domain/types";
-import { ChangeRequestView } from "./adapter/presentation/ChangeRequestView";
+import {
+  ChangeRequestView,
+  type ManualItemCategory,
+} from "./adapter/presentation/ChangeRequestView";
+import { todayInJapanDate } from "./domain/todayInJapanDate";
 
 type System = { id: string; customerName: string; name: string };
 type Summary = {
@@ -44,7 +49,7 @@ function CreateForm({
 }: {
   systems: System[];
   isOwner: boolean;
-  onSaved: () => void;
+  onSaved: (id: string) => void;
 }) {
   const mutation = useMutation(
     async (data: {
@@ -54,8 +59,12 @@ function CreateForm({
       customerSystemId: string | null;
       assignedUserId: string | null;
     }) => {
-      await apiRequest("POST", "/api/change-requests", data);
-      onSaved();
+      const created = await apiRequest<{ id: string }>(
+        "POST",
+        "/api/change-requests",
+        data,
+      );
+      onSaved(created.id);
       return "保存しました";
     },
   );
@@ -93,7 +102,13 @@ function CreateForm({
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="request-date">受付日</Label>
-        <Input id="request-date" name="receivedOn" type="date" required />
+        <Input
+          id="request-date"
+          name="receivedOn"
+          type="date"
+          defaultValue={todayInJapanDate(new Date())}
+          required
+        />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="request-system">システム</Label>
@@ -152,6 +167,13 @@ export function App({ actor }: { actor: Actor }) {
     await reload();
     return "担当者を保存しました";
   });
+  const addItem = async (category: ManualItemCategory, content: string) => {
+    await apiRequest("POST", `/api/change-requests/${id}/items`, {
+      category,
+      content,
+    });
+    await reload();
+  };
   const editItem = async (itemId: string, content: string) => {
     await apiRequest("PUT", `/api/change-requests/${id}/items/${itemId}`, {
       content,
@@ -205,7 +227,7 @@ export function App({ actor }: { actor: Actor }) {
         <CreateForm
           systems={systems.data?.items ?? []}
           isOwner={actor.isOwner}
-          onSaved={() => void reload()}
+          onSaved={(createdId) => navigate(`/change-requests/${createdId}`)}
         />
       ) : id ? (
         detail.data ? (
@@ -218,6 +240,9 @@ export function App({ actor }: { actor: Actor }) {
               }
               assignees={assignees.data?.items ?? []}
               onAssign={(value) => void assign.submit(value)}
+              onItemAdd={
+                actorCanAccess(actor, "draft_review") ? addItem : undefined
+              }
               onItemEdit={editItem}
               onItemConfirm={confirmItem}
               onItemEffort={saveItemEffort}

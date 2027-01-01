@@ -82,7 +82,7 @@ describe("ChangeRequestView manual items", () => {
 
     expect(
       screen.getByText(
-        "下書きの作成に失敗しました。「再実行」で下書きを作り直すか、「項目を追加」から項目を手で入力できます。",
+        "下書きの作成に失敗しました。「再実行」で下書きを作り直すか、「項目を手で追加」で項目を手で入力できます。",
       ),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "再実行" })).toBeTruthy();
@@ -92,13 +92,14 @@ describe("ChangeRequestView manual items", () => {
     const onItemAdd = vi.fn(async () => undefined);
     render(view({ onItemAdd }));
 
+    fireEvent.click(screen.getByRole("button", { name: "項目を手で追加" }));
     fireEvent.change(screen.getByLabelText("項目の種類"), {
       target: { value: "affected_scope" },
     });
     fireEvent.change(screen.getByLabelText("項目の本文"), {
       target: { value: "Affected report" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "項目を追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "追加" }));
 
     await waitFor(() =>
       expect(onItemAdd).toHaveBeenCalledWith(
@@ -108,11 +109,11 @@ describe("ChangeRequestView manual items", () => {
     );
   });
 
-  it("does not show the add form when the viewer cannot add items", () => {
+  it("shows no add control to a viewer who cannot add items", () => {
     render(view());
 
+    expect(screen.queryByRole("button", { name: "項目を手で追加" })).toBeNull();
     expect(screen.queryByLabelText("項目の種類")).toBeNull();
-    expect(screen.queryByRole("button", { name: "項目を追加" })).toBeNull();
   });
 
   it("names a history entry for a manually added item", () => {

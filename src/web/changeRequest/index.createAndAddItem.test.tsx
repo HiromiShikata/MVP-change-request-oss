@@ -106,13 +106,14 @@ describe("change request create and manual item pages", () => {
     window.history.replaceState(null, "", "/change-requests/request-a");
     render(<App actor={owner} />);
 
+    fireEvent.click(screen.getByRole("button", { name: "項目を手で追加" }));
     fireEvent.change(screen.getByLabelText("項目の種類"), {
       target: { value: "requirement" },
     });
     fireEvent.change(screen.getByLabelText("項目の本文"), {
       target: { value: "Manual requirement" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "項目を追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "追加" }));
 
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(

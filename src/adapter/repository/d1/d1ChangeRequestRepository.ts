@@ -356,7 +356,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     const items = (
       await this.database
         .prepare(
-          "SELECT id,category,content,review_status reviewStatus,effort_days effortDays FROM change_request_items WHERE tenant_id=? AND change_request_id=? ORDER BY position",
+          "SELECT id,category,content,origin,review_status reviewStatus,effort_days effortDays FROM change_request_items WHERE tenant_id=? AND change_request_id=? ORDER BY position",
         )
         .bind(tenantId, id)
         .all<any>()
@@ -394,31 +394,41 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       .run();
   }
   async changeRequestReplaceItems(tenantId: string, id: string, items: any[]) {
+    const replaceable =
+      "tenant_id=? AND change_request_id=? AND origin='ai' AND review_status<>'confirmed'";
     await this.database
       .prepare(
-        "DELETE FROM change_request_item_document_sections WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE tenant_id=? AND change_request_id=?)",
+        `DELETE FROM change_request_item_document_sections WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE ${replaceable})`,
       )
       .bind(tenantId, id)
       .run();
     await this.database
-      .prepare(
-        "DELETE FROM change_request_items WHERE tenant_id=? AND change_request_id=?",
-      )
+      .prepare(`DELETE FROM change_request_items WHERE ${replaceable}`)
       .bind(tenantId, id)
       .run();
-    for (const [position, item] of items.entries()) {
+    const next = await this.database
+      .prepare(
+        "SELECT COALESCE(MAX(position)+1,0) next FROM change_request_items WHERE tenant_id=? AND change_request_id=?",
+      )
+      .bind(tenantId, id)
+      .first<{ next: number }>();
+    const firstPosition = next?.next ?? 0;
+    for (const [index, item] of items.entries()) {
       const itemId = crypto.randomUUID();
       await this.database
-        .prepare("INSERT INTO change_request_items VALUES(?,?,?,?,?,?,?,?)")
+        .prepare(
+          "INSERT INTO change_request_items (id, tenant_id, change_request_id, position, category, content, review_status, effort_days, origin) VALUES(?,?,?,?,?,?,?,?,?)",
+        )
         .bind(
           itemId,
           tenantId,
           id,
-          position,
+          firstPosition + index,
           item.category,
           item.content,
           "unreviewed",
           item.effortDays,
+          "ai",
         )
         .run();
       for (const sectionId of item.sectionIds)
@@ -429,6 +439,36 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
           .bind(crypto.randomUUID(), itemId, sectionId)
           .run();
     }
+  }
+  async changeRequestAddItem(
+    tenantId: string,
+    id: string,
+    item: { category: string; content: string },
+  ) {
+    const next = await this.database
+      .prepare(
+        "SELECT COALESCE(MAX(position)+1,0) next FROM change_request_items WHERE tenant_id=? AND change_request_id=?",
+      )
+      .bind(tenantId, id)
+      .first<{ next: number }>();
+    const itemId = crypto.randomUUID();
+    await this.database
+      .prepare(
+        "INSERT INTO change_request_items (id, tenant_id, change_request_id, position, category, content, review_status, effort_days, origin) VALUES(?,?,?,?,?,?,?,?,?)",
+      )
+      .bind(
+        itemId,
+        tenantId,
+        id,
+        next?.next ?? 0,
+        item.category,
+        item.content,
+        "unreviewed",
+        null,
+        "manual",
+      )
+      .run();
+    return this.item(tenantId, id, itemId);
   }
   async changeRequestAddHistory(
     tenantId: string,
@@ -575,7 +615,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   private async item(tenantId: string, requestId: string, itemId: string) {
     const row = await this.database
       .prepare(
-        "SELECT id,category,content,review_status reviewStatus,effort_days effortDays FROM change_request_items WHERE tenant_id=? AND change_request_id=? AND id=?",
+        "SELECT id,category,content,origin,review_status reviewStatus,effort_days effortDays FROM change_request_items WHERE tenant_id=? AND change_request_id=? AND id=?",
       )
       .bind(tenantId, requestId, itemId)
       .first<any>();

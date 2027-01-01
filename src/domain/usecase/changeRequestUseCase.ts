@@ -581,6 +581,61 @@ export async function changeRequestEditItem(
   );
   return item;
 }
+const manualItemCategories = [
+  "requirement",
+  "affected_scope",
+  "test_viewpoint",
+] as const;
+export async function changeRequestAddItem(
+  dependencies: Dependencies,
+  actor: Actor,
+  id: string,
+  input: { category: string; content: string },
+) {
+  const tenant = tenantFor(actor, ["draft_review"]);
+  if (
+    !actor.isOwner &&
+    !(await repository(dependencies).changeRequestVisible(
+      tenant.tenantId,
+      actor.id,
+      id,
+    ))
+  )
+    throw new DomainError("not_found", "改修依頼が見つかりません");
+  const request = await repository(dependencies).changeRequestGet(
+    tenant.tenantId,
+    actor.id,
+    id,
+  );
+  if (!request) throw new DomainError("not_found", "改修依頼が見つかりません");
+  if (request.status === "drafting")
+    throw new DomainError("conflict", "下書きの作成中は項目を追加できません");
+  const category = manualItemCategories.find(
+    (candidate) => candidate === input.category,
+  );
+  if (!category) throw new DomainError("invalid", "項目の種類が不正です");
+  if (!input.content.trim())
+    throw new DomainError("invalid", "内容を入力してください");
+  requireTextWithinLimit("項目の本文", input.content, LONG_TEXT_MAX_LENGTH);
+  const item = await repository(dependencies).changeRequestAddItem(
+    tenant.tenantId,
+    id,
+    { category, content: input.content },
+  );
+  if (!item) throw new DomainError("not_found", "改修依頼が見つかりません");
+  await repository(dependencies).changeRequestAddHistory(
+    tenant.tenantId,
+    id,
+    actor.id,
+    "item_added",
+  );
+  await repository(dependencies).changeRequestUpdateStatus(
+    tenant.tenantId,
+    id,
+    "reviewing",
+  );
+  return item;
+}
 export async function changeRequestEffort(
   dependencies: Dependencies,
   actor: Actor,
