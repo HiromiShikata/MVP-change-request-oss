@@ -11,6 +11,7 @@ import {
   formText,
 } from "../shared/adapter/presentation/formValues";
 import { PageHeading } from "../shared/adapter/presentation/PageHeading";
+import { PermissionDenied } from "../shared/adapter/presentation/PermissionDenied";
 import { apiRequest } from "../shared/adapter/repository/apiClient";
 import { useMutation } from "../shared/adapter/repository/useMutation";
 import { useResource } from "../shared/adapter/repository/useResource";
@@ -134,13 +135,11 @@ export function SystemForm({
     >
       <div className="grid gap-1.5">
         <Label htmlFor={`${system?.id ?? "new"}-name`}>システム名</Label>
-        <textarea
+        <Input
           id={`${system?.id ?? "new"}-name`}
           name="name"
           defaultValue={system?.name}
           {...codePointLimitInputProps(200)}
-          rows={3}
-          className="min-h-10 w-full min-w-0 resize-y rounded-md border border-input bg-background px-3 py-2 text-sm whitespace-normal break-words outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           required
         />
       </div>
@@ -274,7 +273,7 @@ export function App({ actor }: { actor: Actor }) {
   );
   return actor.isSuperAdmin ||
     (isNew && !actorCanAccess(actor, "customer_management")) ? (
-    <p className="p-8">権限がありません</p>
+    <PermissionDenied />
   ) : (
     content
   );

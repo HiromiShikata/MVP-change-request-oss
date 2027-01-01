@@ -47,7 +47,9 @@ describe("customer create screen permission", () => {
   it("shows only the permission message to an actor without the role", () => {
     const { container } = render(<App actor={noRoleActor} />);
 
-    expect(screen.getByText("権限がありません").tagName).toBe("P");
+    expect(
+      screen.getByRole("heading", { name: "権限がありません" }).tagName,
+    ).toBe("H1");
     expect(container.querySelector("form")).toBeNull();
   });
 
@@ -111,7 +113,9 @@ describe("customer create screen permission", () => {
     window.history.pushState(null, "", "/customers/new");
     const { container } = render(<App actor={noRoleActor} />);
 
-    expect(screen.getByText("権限がありません").tagName).toBe("P");
+    expect(
+      screen.getByRole("heading", { name: "権限がありません" }).tagName,
+    ).toBe("H1");
     expect(container.querySelector("form")).toBeNull();
   });
 

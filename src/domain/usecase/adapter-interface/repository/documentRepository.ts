@@ -19,6 +19,7 @@ export type DocumentSummary = {
   createdAt: string;
   sectionCount: number;
   customerSystemIds: string[];
+  stoppedAt: string | null;
 };
 export type DocumentDetail = DocumentSummary & {
   sections: Array<{ id: string; location: string; body: string }>;
@@ -51,5 +52,12 @@ export interface DocumentRepository {
     actorId: string,
     id: string,
     systemIds: string[],
+  ): Promise<DocumentDetail | null>;
+  setStopped(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    stopped: boolean,
+    at: string,
   ): Promise<DocumentDetail | null>;
 }

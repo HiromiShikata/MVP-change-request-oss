@@ -15,6 +15,22 @@ export const Default: Story = {
       name: "Example Co., Ltd.",
       aiModel: null,
       monthlyUsageLimit: null,
+      aiModelInUse: false,
+    },
+    pending: false,
+    failure: null,
+    message: null,
+    onSubmit: () => {},
+  },
+};
+
+export const AiModelInUse: Story = {
+  args: {
+    settings: {
+      name: "Example Co., Ltd.",
+      aiModel: "example-model",
+      monthlyUsageLimit: null,
+      aiModelInUse: true,
     },
     pending: false,
     failure: null,

@@ -28,6 +28,7 @@ import {
   documentGet,
   documentList,
   documentRelink,
+  documentSetStopped,
 } from "../../../domain/usecase/documentUseCase";
 import { fileImportCreate } from "../../../domain/usecase/fileImportUseCase";
 import {
@@ -77,6 +78,7 @@ import {
   userUpdate,
 } from "../../../domain/usecase/userUseCase";
 import {
+  requestBodyBoolean,
   requestBodyChoice,
   requestBodyFile,
   requestBodyNullableNumber,
@@ -495,6 +497,21 @@ const PROTECTED_ROUTES: ProtectedRoute[] = [
       responseJson(
         await documentGet(context.dependencies, actor, parameter(context)),
       ),
+  },
+  {
+    method: "PUT",
+    pattern: /^\/api\/documents\/([^/]+)\/stopped$/,
+    handle: async (context, actor) => {
+      const body = await requestBodyRead(context.request);
+      return responseJson(
+        await documentSetStopped(
+          context.dependencies,
+          actor,
+          parameter(context),
+          requestBodyBoolean(body, "stopped"),
+        ),
+      );
+    },
   },
   {
     method: "PUT",

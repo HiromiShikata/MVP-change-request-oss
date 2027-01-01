@@ -215,7 +215,9 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     if (systemCount !== value.customerSystemIds.length)
       throw new Error("customer system is outside the tenant");
     await this.database
-      .prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .prepare(
+        "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      )
       .bind(
         value.id,
         value.tenantId,
@@ -293,8 +295,8 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     const rows = await this.database
       .prepare(
         short
-          ? "SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND s.body LIKE ? ESCAPE '\\' AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8"
-          : `SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND ${searchConditions} AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8`,
+          ? "SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND d.stopped_at IS NULL AND s.body LIKE ? ESCAPE '\\' AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8"
+          : `SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND d.stopped_at IS NULL AND ${searchConditions} AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8`,
       )
       .bind(
         ...(short

@@ -5,12 +5,13 @@ import { useMutation } from "../shared/adapter/repository/useMutation";
 import { useResource } from "../shared/adapter/repository/useResource";
 import {
   TenantSettingsForm,
+  type TenantSettingsInput,
   type TenantSettingsValues,
 } from "./adapter/presentation/TenantSettingsForm";
 
 export function TenantSettingsPage() {
   const settings = useResource<TenantSettingsValues>("/api/settings");
-  const save = useMutation<TenantSettingsValues>(async (input) => {
+  const save = useMutation<TenantSettingsInput>(async (input) => {
     await apiRequest("PUT", "/api/settings", input);
     await settings.reload();
     return "保存しました";

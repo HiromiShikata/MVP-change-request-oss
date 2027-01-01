@@ -202,6 +202,23 @@ export async function documentGet(
   if (!result) throw new DomainError("not_found", "資料が見つかりません");
   return result;
 }
+export async function documentSetStopped(
+  dependencies: Dependencies,
+  actor: Actor,
+  id: string,
+  stopped: boolean,
+) {
+  const tenant = actorRequirePermission(actor, "document_management");
+  const result = await repository(dependencies).setStopped(
+    tenant.tenantId,
+    actor.id,
+    id,
+    stopped,
+    dependencies.now().toISOString(),
+  );
+  if (!result) throw new DomainError("not_found", "資料が見つかりません");
+  return result;
+}
 export async function documentRelink(
   dependencies: Dependencies,
   actor: Actor,

@@ -12,6 +12,7 @@ import {
   formText,
 } from "../shared/adapter/presentation/formValues";
 import { PageHeading } from "../shared/adapter/presentation/PageHeading";
+import { PermissionDenied } from "../shared/adapter/presentation/PermissionDenied";
 import { apiRequest } from "../shared/adapter/repository/apiClient";
 import { useMutation } from "../shared/adapter/repository/useMutation";
 import { useResource } from "../shared/adapter/repository/useResource";
@@ -178,7 +179,7 @@ export function App({ actor }: { actor: Actor }) {
     actor.isSuperAdmin ||
     (isNew && !actorCanAccess(actor, "change_request_intake"))
   )
-    return <p className="p-8">権限がありません</p>;
+    return <PermissionDenied />;
   return (
     <>
       <PageHeading

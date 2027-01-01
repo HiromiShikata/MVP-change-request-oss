@@ -168,14 +168,14 @@ describe("change request detail defects", () => {
 });
 
 describe("customer detail defects", () => {
-  it("renders the full system name in a non-input read-view element", async () => {
+  it("renders the full system name in the system name input", async () => {
     window.history.replaceState(null, "", "/customers/customer-a");
     render(<CustomerApp actor={actor} />);
 
     const systemNameLabel = await screen.findByText("システム名");
     const systemName = systemNameLabel.nextElementSibling;
-    expect(systemName?.tagName).not.toBe("INPUT");
-    expect(systemName?.textContent).toContain(
+    expect(systemName?.tagName).toBe("INPUT");
+    expect((systemName as HTMLInputElement).value).toBe(
       "非常に長い導入システム名を入力欄内に表示するための値",
     );
   });
