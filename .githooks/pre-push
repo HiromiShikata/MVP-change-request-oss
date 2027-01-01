@@ -4,6 +4,10 @@ npm run lint
 npm run typecheck
 runtime_test=src/worker/apiRouteLocalRuntime.test.ts
 listed=$(npx vitest list --changed origin/main --project unit --filesOnly)
+if [ -n "$listed" ] && printf '%s\n' "$listed" | grep -qv '^\[unit\] '; then
+  echo "pre-push: vitest list printed a line without the [unit] prefix" >&2
+  exit 1
+fi
 files=""
 for path in $(printf '%s\n' "$listed" | sed -n 's/^\[unit\] //p'); do
   if [ "$path" != "$runtime_test" ]; then
