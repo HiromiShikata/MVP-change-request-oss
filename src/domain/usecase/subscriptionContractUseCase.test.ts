@@ -224,11 +224,11 @@ describe("usage checks", () => {
       { allowed: false, reason: "subscription_inactive" },
     ],
     [
-      "allows user addition for a tenant without a contract",
+      "refuses user addition for a tenant without a contract",
       null,
       100,
       1,
-      { allowed: true },
+      { allowed: false, reason: "contract_required" },
     ],
   ])("%s", async (_name, subscription, users, adding, expected) => {
     const memory = new MemoryContractDependencies();
@@ -265,29 +265,7 @@ describe("usage checks", () => {
     });
   });
 
-  it("keeps the monthly usage limit for a tenant without a contract", async () => {
-    const memory = new MemoryContractDependencies();
-    memory.tenants.set("tenant-1", {
-      id: "tenant-1",
-      monthlyUsageLimit: 3,
-    } as unknown as Tenant);
-    memory.drafts = 2;
-    await expect(
-      subscriptionAiDraftStartCheck(memory.dependencies(), "tenant-1"),
-    ).resolves.toEqual({ allowed: true });
-    expect(memory.draftSince).toEqual(["2027-01-01T00:00:00.000Z"]);
-    memory.drafts = 3;
-    await expect(
-      subscriptionAiDraftStartCheck(memory.dependencies(), "tenant-1"),
-    ).resolves.toEqual({
-      allowed: false,
-      reason: "ai_draft_limit_reached",
-      limit: 3,
-      resetsAt: "2027-02-01T00:00:00.000Z",
-    });
-  });
-
-  it("allows AI drafts without a monthly limit for a tenant without a contract", async () => {
+  it("refuses AI drafts for a tenant without a contract, whatever its monthly usage limit", async () => {
     const memory = new MemoryContractDependencies();
     memory.tenants.set("tenant-1", {
       id: "tenant-1",
@@ -296,7 +274,8 @@ describe("usage checks", () => {
     memory.drafts = 1000;
     await expect(
       subscriptionAiDraftStartCheck(memory.dependencies(), "tenant-1"),
-    ).resolves.toEqual({ allowed: true });
+    ).resolves.toEqual({ allowed: false, reason: "contract_required" });
+    expect(memory.draftSince).toEqual([]);
   });
 
   it("refuses AI drafts while suspended", async () => {
