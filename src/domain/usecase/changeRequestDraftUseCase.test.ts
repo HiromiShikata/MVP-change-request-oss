@@ -102,7 +102,7 @@ async function seedDocument(input: {
 }) {
   const tenantId = input.tenantId ?? "tenant-a";
   await harness.env.DB.prepare(
-    "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)",
   )
     .bind(
       input.id,
