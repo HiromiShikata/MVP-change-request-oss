@@ -148,7 +148,20 @@ describe("POST /api/change-requests/{id}/items", { timeout: 60000 }, () => {
     );
     const outputText = await output.text();
     expect(outputText).toContain("Edited manual requirement");
-    expect(outputText).toContain("3日");
+    const request = await harness.request(
+      `/api/change-requests/${requestId}`,
+      { headers: { cookie } },
+    );
+    expect(request.status).toBe(200);
+    expect(await request.json()).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          content: "Edited manual requirement",
+          effortDays: 3,
+          reviewStatus: "confirmed",
+        }),
+      ]),
+    });
   });
 
   it("answers 403 to a user without draft_review, even with a valid body", async () => {
