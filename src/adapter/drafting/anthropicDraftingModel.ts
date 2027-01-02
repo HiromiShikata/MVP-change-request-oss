@@ -282,6 +282,7 @@ export class AnthropicDraftingModel implements DraftingModel {
             const citation = pairs[pair];
             const body = citation && sectionBodies.get(citation.sectionId);
             if (
+              citation !== undefined &&
               body !== undefined &&
               claim !== undefined &&
               claim.trim() !== "" &&
