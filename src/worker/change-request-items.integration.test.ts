@@ -109,6 +109,48 @@ describe("POST /api/change-requests/{id}/items", { timeout: 60000 }, () => {
     });
   });
 
+  it("edits, estimates, confirms, and exports a manual item after draft failure", async () => {
+    const cookie = await cookieOf("owner-a@example.com");
+    const added = await addItem(cookie, {
+      category: "requirement",
+      content: "Manual requirement",
+    });
+    const item = (await added.json()) as { id: string };
+
+    await harness.request(
+      `/api/change-requests/${requestId}/items/${item.id}`,
+      {
+        method: "PUT",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Edited manual requirement" }),
+      },
+    );
+    await harness.request(
+      `/api/change-requests/${requestId}/items/${item.id}/effort`,
+      {
+        method: "PUT",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ effortDays: 3 }),
+      },
+    );
+    await harness.request(
+      `/api/change-requests/${requestId}/items/${item.id}/review`,
+      {
+        method: "PUT",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ reviewStatus: "confirmed" }),
+      },
+    );
+
+    const output = await harness.request(
+      `/api/change-requests/${requestId}/output`,
+      { headers: { cookie } },
+    );
+    const outputText = await output.text();
+    expect(outputText).toContain("Edited manual requirement");
+    expect(outputText).toContain("3日");
+  });
+
   it("answers 403 to a user without draft_review, even with a valid body", async () => {
     const cookie = await cookieOf("intake-a@example.com");
 
