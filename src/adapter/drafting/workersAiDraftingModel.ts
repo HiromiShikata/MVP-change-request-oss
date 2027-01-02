@@ -18,9 +18,11 @@ import {
   conflictCheckSchema,
   GROUNDING_CHECK_SYSTEM_PROMPT,
   groundingSchema,
+  MalformedDraftReplyError,
   METHOD_CHECK_SYSTEM_PROMPT,
   methodCheckSchema,
   methodDropReason,
+  methodSectionAt,
   supportedSchema,
   validSupported,
 } from "./draftingCheck";
@@ -352,7 +354,14 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 : JSON.stringify(record(result.response ?? {}));
           if (typeof text !== "string")
             throw new Error("invalid drafting reply");
-          const reply = record(jsonObjectOf(text));
+          let reply: Record<string, unknown>;
+          try {
+            reply = record(jsonObjectOf(text));
+          } catch (error) {
+            throw new MalformedDraftReplyError(
+              error instanceof Error ? error.message : "invalid drafting reply",
+            );
+          }
           const completionTokens =
             typeof result.usage === "object" &&
             result.usage !== null &&
@@ -438,9 +447,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
           };
         }
         if (reply.action === "submit") {
-          if (!items.length) {
-            return { kind: "submit", items };
-          }
+          if (!items.length) return { kind: "submit", items };
           const entries = items.map((item, entry) => ({
             entry,
             content: item.content,
@@ -534,47 +541,45 @@ export class WorkersAiDraftingModel implements DraftingModel {
             )
               firstPairs.push({ ...citation, pair });
           }
+          const methodSections: DraftingSearchResult["sections"][number][] = [];
+          const methodPayload = () => ({
+            request: initialRequest,
+            entries: items.map((item, entry) => ({
+              entry,
+              category: item.category,
+              content: item.content,
+            })),
+            sections: methodSections.map((section, index) => ({
+              section: index,
+              text: section.body,
+            })),
+          });
+          for (const { section } of knownSections.values()) {
+            methodSections.push(section);
+            const candidate = [
+              { role: "system" as const, content: METHOD_CHECK_SYSTEM_PROMPT },
+              {
+                role: "user" as const,
+                content: JSON.stringify(methodPayload()),
+              },
+            ];
+            if (
+              candidate.reduce(
+                (total, message) => total + message.content.length,
+                0,
+              ) > MAX_CHECK_PROMPT_CHARACTERS
+            )
+              methodSections.pop();
+          }
           const methodMessages = [
             { role: "system" as const, content: METHOD_CHECK_SYSTEM_PROMPT },
-            {
-              role: "user" as const,
-              content: JSON.stringify({
-                request: initialRequest,
-                entries: items.map((item, entry) => ({
-                  entry,
-                  category: item.category,
-                  content: item.content,
-                })),
-                sections: [...knownSections.values()]
-                  .map(({ section }) => section)
-                  .reduce(
-                    (selected, section) => {
-                      if (selected.total + section.body.length > 6000)
-                        return selected;
-                      selected.sections.push({
-                        section: selected.sections.length,
-                        text: section.body,
-                      });
-                      selected.total += section.body.length;
-                      return selected;
-                    },
-                    { sections: [] as { section: number; text: string }[], total: 0 },
-                  ).sections,
-              }),
-            },
+            { role: "user" as const, content: JSON.stringify(methodPayload()) },
           ];
-          if (
-            methodMessages.reduce(
-              (total, message) => total + message.content.length,
-              0,
-            ) > MAX_CHECK_PROMPT_CHARACTERS
-          )
-            throw new Error("Workers AI draft is too large to check");
-          const checkedReply = async (
+          const checkedReply = async <T>(
             messages: { role: "system" | "user"; content: string }[],
             schema: Record<string, unknown>,
-            validate: (reply: Record<string, unknown>) => unknown,
-          ) => {
+            validate: (reply: Record<string, unknown>) => T,
+          ): Promise<T> => {
             for (let attempt = 0; attempt < 2; attempt += 1) {
               try {
                 const result = await runReply({
@@ -583,23 +588,17 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 });
                 return validate(result.reply);
               } catch (error) {
-                if (attempt === 1) {
-                  if (
-                    error instanceof Error &&
-                    error.message.includes("stopped for length")
-                  )
-                    throw error;
-                  throw new Error("invalid draft check");
-                }
+                if (!(error instanceof MalformedDraftReplyError)) throw error;
+                if (attempt === 1) throw new Error("invalid draft check");
               }
             }
             throw new Error("invalid draft check");
           };
-          const methodCheck = (await checkedReply(
+          const methodCheck = await checkedReply(
             methodMessages,
             methodCheckSchema,
             (reply) => checkedMethods(reply, items.length, initialRequest),
-          )) as ReturnType<typeof checkedMethods>;
+          );
           const conflictMessages = [
             { role: "system" as const, content: CONFLICT_CHECK_SYSTEM_PROMPT },
             {
@@ -620,21 +619,21 @@ export class WorkersAiDraftingModel implements DraftingModel {
             ) > MAX_CHECK_PROMPT_CHARACTERS
           )
             throw new Error("Workers AI draft is too large to check");
-          const conflicting = (await checkedReply(
+          const conflicting = await checkedReply(
             conflictMessages,
             conflictCheckSchema,
             (reply) => checkedConflicts(reply, items.length),
-          )) as Set<number>;
+          );
           const keep = items.map((item, entry) => {
             const citedBodies = item.sectionIds.flatMap((sectionId) => {
               const body = knownSections.get(sectionId)?.section.body;
               return body === undefined ? [] : [body];
             });
             const methodInfo = methodCheck.entries[entry];
-            const methodSection =
-              methodInfo?.section !== undefined && methodInfo.section >= 0
-                ? [...knownSections.values()][methodInfo.section]?.section
-                : undefined;
+            const methodSection = methodSectionAt(
+              methodSections,
+              methodInfo?.section ?? -1,
+            );
             const methodReason = methodDropReason(
               item.category,
               methodCheck.addedMethods[entry] ?? "",
@@ -669,7 +668,11 @@ export class WorkersAiDraftingModel implements DraftingModel {
               });
             return reason === undefined;
           });
-          const firstSupported = (await checkedReply(
+          if (!keep.some(Boolean))
+            throw new Error(
+              "Workers AI drafted no item consistent with the request",
+            );
+          const firstSupported = await checkedReply(
             checkMessages(buildPayload(true, firstPairs)),
             groundingSchema,
             (reply) => {
@@ -677,10 +680,10 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 throw new Error("invalid draft check");
               return reply.supported;
             },
-          )) as { pair: number; claim?: string; quote: string }[];
+          );
           const supported = new Map<number, string>();
           const addSupported = (
-            entries: { pair: number; claim?: string; quote: string }[],
+            entries: { pair: number; claim: string; quote: string }[],
             checkedPairs: { pair: number }[],
           ) => {
             for (const { pair, claim, quote } of entries) {
@@ -689,9 +692,8 @@ export class WorkersAiDraftingModel implements DraftingModel {
               if (
                 checkedPairs.some((checked) => checked.pair === pair) &&
                 section &&
-                (claim === undefined ||
-                  (claim.trim() !== "" &&
-                    items[citation.itemIndex]?.content.includes(claim))) &&
+                claim.trim() !== "" &&
+                items[citation.itemIndex]?.content.includes(claim) &&
                 isCitableQuote(section.section.body, quote)
               )
                 supported.set(pair, quote);
@@ -718,7 +720,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               secondPairs.push(citation);
           }
           if (secondPairs.length) {
-            const secondSupported = (await checkedReply(
+            const secondSupported = await checkedReply(
               checkMessages(buildPayload(false, secondPairs)),
               {
                 type: "object",
@@ -730,16 +732,16 @@ export class WorkersAiDraftingModel implements DraftingModel {
                   throw new Error("invalid draft check");
                 return reply.supported;
               },
-            )) as { pair: number; claim?: string; quote: string }[];
+            );
             addSupported(secondSupported, secondPairs);
           }
           items = items
             .map((item, itemIndex) => {
               const methodInfo = methodCheck.entries[itemIndex];
-              const methodSection =
-                methodInfo?.section !== undefined && methodInfo.section >= 0
-                  ? [...knownSections.values()][methodInfo.section]?.section
-                  : undefined;
+              const methodSection = methodSectionAt(
+                methodSections,
+                methodInfo?.section ?? -1,
+              );
               const methodCitation =
                 methodSection &&
                 methodInfo?.quote &&

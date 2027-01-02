@@ -282,10 +282,9 @@ describe("WorkersAiDraftingModel", () => {
       drops.push(drop),
     ).startSession(request, noSectionSearch);
 
-    await expect(session.nextStep([])).resolves.toMatchObject({
-      kind: "submit",
-      items: [],
-    });
+    await expect(session.nextStep([])).rejects.toThrow(
+      "Workers AI drafted no item consistent with the request",
+    );
     expect(drops).toContainEqual({
       category: "requirement",
       content: "Change the invoice address using a dropdown",

@@ -27,7 +27,7 @@ export const supportedSchema = {
 
 export function validSupported(
   value: unknown,
-): value is { pair: number; claim?: string; quote: string }[] {
+): value is { pair: number; claim: string; quote: string }[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -35,10 +35,20 @@ export function validSupported(
         typeof entry === "object" &&
         entry !== null &&
         Number.isInteger(entry.pair) &&
+        typeof entry.claim === "string" &&
         typeof entry.quote === "string",
     )
   );
 }
+
+export function methodSectionAt<T>(
+  sections: T[],
+  section: number,
+): T | undefined {
+  return section >= 0 ? sections[section] : undefined;
+}
+
+export class MalformedDraftReplyError extends Error {}
 
 export const checkSchema = {
   type: "object",
@@ -82,7 +92,8 @@ export function checkedDraft<T>(
         typeof verdict !== "object" ||
         verdict === null ||
         Array.isArray(verdict) ||
-        (Object.keys(verdict).length !== 3 && Object.keys(verdict).length !== 4) ||
+        (Object.keys(verdict).length !== 3 &&
+          Object.keys(verdict).length !== 4) ||
         !Object.hasOwn(verdict, "entry") ||
         !Object.hasOwn(verdict, "conflictingClause") ||
         !Object.hasOwn(verdict, "contradicting") ||
@@ -191,7 +202,13 @@ export const methodCheckSchema = {
       type: "array",
       items: {
         type: "object",
-          required: ["entry", "addedMethod", "section", "quote", "unwrittenTargets"],
+        required: [
+          "entry",
+          "addedMethod",
+          "section",
+          "quote",
+          "unwrittenTargets",
+        ],
         additionalProperties: false,
         properties: {
           entry: { type: "integer" },

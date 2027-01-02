@@ -20,6 +20,7 @@ import {
   checkedDraft,
   checkSchema,
   citationCheckPayload,
+  MalformedDraftReplyError,
 } from "./draftingCheck";
 import { categories, proposal, record, string } from "./draftingProposal";
 
@@ -237,16 +238,16 @@ export class AnthropicDraftingModel implements DraftingModel {
           );
           let check: ReturnType<typeof checkedDraft> | undefined;
           for (let attempt = 0; attempt < 2; attempt += 1) {
+            const checkResponse = await this.client.messages.create({
+              model: request.model,
+              max_tokens: 8000,
+              system: CITATION_CHECK_SYSTEM_PROMPT,
+              output_config: {
+                format: { type: "json_schema", schema: checkSchema },
+              },
+              messages: [{ role: "user", content: JSON.stringify(payload) }],
+            });
             try {
-              const checkResponse = await this.client.messages.create({
-                model: request.model,
-                max_tokens: 8000,
-                system: CITATION_CHECK_SYSTEM_PROMPT,
-                output_config: {
-                  format: { type: "json_schema", schema: checkSchema },
-                },
-                messages: [{ role: "user", content: JSON.stringify(payload) }],
-              });
               const checkText = checkResponse.content
                 .filter((block) => block.type === "text")
                 .map((block) => block.text)
@@ -254,15 +255,22 @@ export class AnthropicDraftingModel implements DraftingModel {
               const start = checkText.indexOf("{");
               const end = checkText.lastIndexOf("}");
               if (start < 0 || end <= start)
-                throw new Error("invalid draft check");
-              check = checkedDraft(
-                record(JSON.parse(checkText.slice(start, end + 1))),
-                selected.items,
-                "Anthropic",
-              );
+                throw new MalformedDraftReplyError("invalid draft check");
+              let parsed: Record<string, unknown>;
+              try {
+                parsed = record(JSON.parse(checkText.slice(start, end + 1)));
+              } catch (error) {
+                throw new MalformedDraftReplyError(
+                  error instanceof Error
+                    ? error.message
+                    : "invalid draft check",
+                );
+              }
+              check = checkedDraft(parsed, selected.items, "Anthropic");
               break;
             } catch (error) {
-              if (attempt === 1) throw error;
+              if (!(error instanceof MalformedDraftReplyError)) throw error;
+              if (attempt === 1) throw new Error("invalid draft check");
             }
           }
           if (!check) throw new Error("invalid draft check");
@@ -272,9 +280,8 @@ export class AnthropicDraftingModel implements DraftingModel {
             const body = citation && sectionBodies.get(citation.sectionId);
             if (
               body !== undefined &&
-              (claim === undefined ||
-                (claim.trim() !== "" &&
-                  selected.items[citation.itemIndex]?.content.includes(claim))) &&
+              claim.trim() !== "" &&
+              selected.items[citation.itemIndex]?.content.includes(claim) &&
               isCitableQuote(body, quote)
             )
               supported.set(pair, quote);
@@ -299,20 +306,22 @@ export class AnthropicDraftingModel implements DraftingModel {
           }
           return {
             kind: "submit",
-            items: check.select(
-              selected.items.map((item, itemIndex) => {
-                const quotes = Object.fromEntries(
-                  pairs.flatMap((citation, pair) => {
-                    const quote = supported.get(pair);
-                    return citation.itemIndex === itemIndex &&
-                      quote !== undefined
-                      ? [[citation.sectionId, quote]]
-                      : [];
-                  }),
-                );
-                return { ...item, sectionIds: Object.keys(quotes), quotes };
-              }),
-            ).filter((_, entry) => !unwritten.has(entry)),
+            items: check
+              .select(
+                selected.items.map((item, itemIndex) => {
+                  const quotes = Object.fromEntries(
+                    pairs.flatMap((citation, pair) => {
+                      const quote = supported.get(pair);
+                      return citation.itemIndex === itemIndex &&
+                        quote !== undefined
+                        ? [[citation.sectionId, quote]]
+                        : [];
+                    }),
+                  );
+                  return { ...item, sectionIds: Object.keys(quotes), quotes };
+                }),
+              )
+              .filter((_, entry) => !unwritten.has(entry)),
           };
         }
         return {

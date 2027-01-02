@@ -176,17 +176,14 @@ async function main(): Promise<void> {
                 `Neurons limit reached (${usedNeurons}/${limit}); no further model call is made`,
               );
             }
-            const response = await fetch(
-              workersAiRunUrl(accountId, name),
-              {
-                method: "POST",
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                  "content-type": "application/json",
-                },
-                body: JSON.stringify(input),
+            const response = await fetch(workersAiRunUrl(accountId, name), {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "content-type": "application/json",
               },
-            );
+              body: JSON.stringify(input),
+            });
             if (!response.ok)
               throw new Error(`Workers AI HTTP ${response.status}`);
             const body = (await response.json()) as { result?: unknown };
