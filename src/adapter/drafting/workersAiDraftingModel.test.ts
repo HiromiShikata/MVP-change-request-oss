@@ -56,6 +56,9 @@ function expandChecks(replies: unknown[], sentence: string): unknown[] {
         entries: verdicts.map((verdict) => ({
           entry: verdict.entry,
           addedMethod: "",
+          section: -1,
+          quote: "",
+          unwrittenTargets: [],
         })),
       }),
       JSON.stringify({
@@ -518,7 +521,13 @@ describe("WorkersAiDraftingModel", () => {
       JSON.stringify({
         requestedOutcome: "Keep the requested behavior.",
         verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
-        supported: [{ pair: 0, quote: section.body }],
+        supported: [
+          {
+            pair: 0,
+            claim: "Show the address on the invoice",
+            quote: section.body,
+          },
+        ],
       }),
     ]);
     const queries: string[] = [];
@@ -753,7 +762,11 @@ describe("WorkersAiDraftingModel", () => {
       JSON.stringify({
         requestedOutcome: "Keep the requested behavior.",
         verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
-        supported: sectionIds.map((_, pair) => ({ pair, quote })),
+        supported: sectionIds.map((_, pair) => ({
+          pair,
+          claim: "要件",
+          quote,
+        })),
       }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
@@ -1247,7 +1260,7 @@ describe("WorkersAiDraftingModel", () => {
           ],
         },
         checkReply:
-          '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[{"pair":0,"quote":"Supporting section body for address."}]}',
+          '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[{"pair":0,"claim":"宛名の欄","quote":"Supporting section body for address."}]}',
       },
     ];
     for (const item of cases) {
@@ -1461,8 +1474,8 @@ describe("WorkersAiDraftingModel", () => {
           { entry: 1, conflictingClause: "", contradicting: false },
         ],
         supported: [
-          { pair: 0, quote: "A".repeat(15) },
-          { pair: 2, quote: "B".repeat(15) },
+          { pair: 0, claim: "要件A", quote: "A".repeat(15) },
+          { pair: 2, claim: "要件B", quote: "B".repeat(15) },
         ],
       }),
     },
@@ -1475,8 +1488,8 @@ describe("WorkersAiDraftingModel", () => {
           { entry: 1, conflictingClause: "", contradicting: false },
         ],
         supported: [
-          { pair: 0, quote: "A".repeat(15) },
-          { pair: 2, quote: "B".repeat(15) },
+          { pair: 0, claim: "要件A", quote: "A".repeat(15) },
+          { pair: 2, claim: "要件B", quote: "B".repeat(15) },
         ],
       },
     },
@@ -1982,15 +1995,18 @@ describe("WorkersAiDraftingModel", () => {
           entry,
           conflictingClause: "",
           contradicting: false,
+          unwrittenTargets: [],
         })),
         supported: Array.from({ length: 8 }, (_, pair) => ({
           pair,
+          claim: `保管条件${(pair % 5) + 1}を確認する`,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
       }),
       JSON.stringify({
         supported: [8, 9].map((pair) => ({
           pair,
+          claim: `保管条件${pair - 7}を確認する`,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
       }),
@@ -2226,7 +2242,7 @@ describe("WorkersAiDraftingModel", () => {
       JSON.stringify({
         requestedOutcome: "Keep the requested behavior.",
         verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
-        supported: [{ pair: 0, quote }],
+        supported: [{ pair: 0, claim: "要件", quote }],
       }),
     ]);
     const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
@@ -2295,11 +2311,41 @@ describe("WorkersAiDraftingModel", () => {
           },
         ],
         entries: [
-          { entry: 0, addedMethod: "テキストで直接入力" },
-          { entry: 1, addedMethod: "" },
-          { entry: 2, addedMethod: "ドロップダウン" },
-          { entry: 3, addedMethod: "確認" },
-          { entry: 4, addedMethod: "" },
+          {
+            entry: 0,
+            addedMethod: "テキストで直接入力",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
+          {
+            entry: 1,
+            addedMethod: "",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
+          {
+            entry: 2,
+            addedMethod: "ドロップダウン",
+            section: 0,
+            quote: "帳票の宛名欄はドロップダウンで選ぶ。",
+            unwrittenTargets: [],
+          },
+          {
+            entry: 3,
+            addedMethod: "確認",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
+          {
+            entry: 4,
+            addedMethod: "",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
         ],
       }),
       JSON.stringify({
@@ -2359,8 +2405,20 @@ describe("WorkersAiDraftingModel", () => {
           { sentence: quotedSentence, state: "the rename test passes" },
         ],
         entries: [
-          { entry: 0, addedMethod: "" },
-          { entry: 1, addedMethod: "" },
+          {
+            entry: 0,
+            addedMethod: "",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
+          {
+            entry: 1,
+            addedMethod: "",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
         ],
       }),
       JSON.stringify({
@@ -2415,8 +2473,20 @@ describe("WorkersAiDraftingModel", () => {
       ],
     });
     const methodEntries = [
-      { entry: 0, addedMethod: "" },
-      { entry: 1, addedMethod: "" },
+      {
+        entry: 0,
+        addedMethod: "",
+        section: -1,
+        quote: "",
+        unwrittenTargets: [],
+      },
+      {
+        entry: 1,
+        addedMethod: "",
+        section: -1,
+        quote: "",
+        unwrittenTargets: [],
+      },
     ];
     const conflictEntries = [0, 1].map((entry) => ({
       entry,

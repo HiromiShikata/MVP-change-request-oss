@@ -84,7 +84,7 @@ describe("AnthropicDraftingModel", () => {
             content: [
               {
                 type: "text",
-                text: '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false}],"supported":[{"pair":0,"quote":"A sufficiently long cited sentence."}]}',
+                text: '{"requestedOutcome":"Keep the requested behavior.","verdicts":[{"entry":0,"conflictingClause":"","contradicting":false,"unwrittenTargets":[]}],"supported":[{"pair":0,"claim":"要件","quote":"A sufficiently long cited sentence."}]}',
               },
             ],
           });
@@ -332,9 +332,14 @@ describe("AnthropicDraftingModel", () => {
                 text: JSON.stringify({
                   requestedOutcome: "Keep the requested behavior.",
                   verdicts: [
-                    { entry: 0, conflictingClause: "", contradicting: false },
+                    {
+                      entry: 0,
+                      conflictingClause: "",
+                      contradicting: false,
+                      unwrittenTargets: [],
+                    },
                   ],
-                  supported: [{ pair: 0, quote }],
+                  supported: [{ pair: 0, claim: "Requirement", quote }],
                 }),
               },
             ],
@@ -530,5 +535,184 @@ describe("AnthropicDraftingModel", () => {
       noSectionSearch,
     );
     await expect(invalidSearchSession.nextStep([])).rejects.toThrow();
+  });
+
+  it("retries one malformed check reply and accepts the second reply", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [
+                  {
+                    category: "requirement",
+                    content: "Keep the address",
+                    citations: [],
+                    effortDays: null,
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "malformed" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  {
+                    entry: 0,
+                    conflictingClause: "",
+                    contradicting: false,
+                    unwrittenTargets: [],
+                  },
+                ],
+                supported: [],
+              }),
+            },
+          ],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not keep a citation whose claim is absent from the entry", async () => {
+    const sectionBody = "The address is shown on the invoice.";
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [
+                  {
+                    category: "requirement",
+                    content: "Show the address",
+                    citations: [{ sectionId: "s1", quote: sectionBody }],
+                    effortDays: null,
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  {
+                    entry: 0,
+                    conflictingClause: "",
+                    contradicting: false,
+                    unwrittenTargets: [],
+                  },
+                ],
+                supported: [
+                  { pair: 0, claim: "unrelated feature", quote: sectionBody },
+                ],
+              }),
+            },
+          ],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("drops an affected scope item naming an unwritten target", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "tool_use",
+          content: [
+            {
+              type: "tool_use",
+              id: "submit",
+              name: "submit_draft",
+              input: {
+                items: [
+                  {
+                    category: "affected_scope",
+                    content: "Admin screen",
+                    citations: [],
+                    effortDays: null,
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: "end_turn",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                requestedOutcome: "Keep the requested behavior.",
+                verdicts: [
+                  {
+                    entry: 0,
+                    conflictingClause: "",
+                    contradicting: false,
+                    unwrittenTargets: ["Admin screen"],
+                  },
+                ],
+                supported: [],
+              }),
+            },
+          ],
+        }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      { model: "m", title: "t", body: "b", systemLabel: null },
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({ items: [] });
   });
 });

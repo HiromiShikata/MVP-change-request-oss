@@ -41,6 +41,12 @@ function sessionWithCheckReply(reply: string) {
         stop_reason: "end_turn",
         content: [{ type: "text", text: reply }],
       }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: reply }],
+      }),
     );
   return new AnthropicDraftingModel("fake-key", fetch).startSession(
     {
@@ -64,6 +70,7 @@ describe("Anthropic draft contradiction check", () => {
             entry: 1,
             conflictingClause: "remove its audit trail",
             contradicting: true,
+            unwrittenTargets: [],
           },
         ],
         supported: [],
@@ -96,6 +103,7 @@ describe("Anthropic draft contradiction check", () => {
           entry,
           conflictingClause: "Remove the existing authentication method",
           contradicting: true,
+          unwrittenTargets: [],
         })),
         supported: [],
       }),
@@ -163,7 +171,13 @@ describe("Anthropic citation support check", () => {
                 verdicts: [
                   { entry: 0, conflictingClause: "", contradicting: false },
                 ],
-                supported: [{ pair: 0, quote: section.body }],
+                supported: [
+                  {
+                    pair: 0,
+                    claim: "Show the address on the invoice",
+                    quote: section.body,
+                  },
+                ],
               }),
             },
           ],
@@ -461,7 +475,7 @@ describe("Anthropic citation support check", () => {
   });
 
   async function checkCitation(
-    supported: { pair: number; quote: string }[] = [],
+    supported: { pair: number; claim: string; quote: string }[] = [],
   ) {
     const calls: Request[] = [];
     const fetch = vi.fn(
