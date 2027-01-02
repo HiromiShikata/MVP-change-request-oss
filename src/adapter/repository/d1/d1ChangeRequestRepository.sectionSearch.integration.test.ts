@@ -145,6 +145,42 @@ describe("D1 change request section search", { timeout: 60000 }, () => {
     ]);
   });
 
+  it("finds a section for a long Japanese query without spaces", async () => {
+    const query = "長い日本語の検索語を正しく処理するための資料";
+    await harness.env.DB.prepare(
+      "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    )
+      .bind(
+        "document-a",
+        tenantId,
+        "Specification",
+        "specification",
+        null,
+        "hash-a",
+        "succeeded",
+        null,
+        "spec.md",
+        new Date().toISOString(),
+      )
+      .run();
+    await harness.env.DB.prepare(
+      "INSERT INTO document_sections(id,tenant_id,document_id,position,location,body) VALUES(?,?,?,?,?,?)",
+    )
+      .bind("section-a", tenantId, "document-a", 0, "1", query)
+      .run();
+    await harness.env.DB.prepare(
+      "INSERT INTO document_section_search(section_id,tenant_id,body) VALUES(?,?,?)",
+    )
+      .bind("section-a", tenantId, query)
+      .run();
+
+    await expect(
+      repository.sectionSearch({ tenantId, customerSystemId: null }, query),
+    ).resolves.toEqual([
+      expect.objectContaining({ id: "section-a", body: query }),
+    ]);
+  });
+
   it("keeps matching several whitespace-separated words", async () => {
     await harness.env.DB.prepare(
       "INSERT INTO documents(id,tenant_id,title,kind,source_url,sha256,ingest_status,ingest_error,file_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",

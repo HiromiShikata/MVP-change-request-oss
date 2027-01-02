@@ -18,6 +18,19 @@ function toolResponse(id: string, name: string, input: unknown) {
   });
 }
 
+function validSubmitResponse() {
+  return toolResponse("submit", "submit_draft", {
+    items: [
+      {
+        category: "requirement",
+        content: "宛名を修正する",
+        citations: [],
+        effortDays: null,
+      },
+    ],
+  });
+}
+
 describe("AnthropicDraftingModel", () => {
   it("searches first and saves only verbatim citations from returned sections", async () => {
     const section = {
@@ -102,7 +115,7 @@ describe("AnthropicDraftingModel", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("sends Japanese verification and effort instructions as the system prompt and removes keywords", async () => {
+  it("sends Japanese verification, citation, and effort instructions as the system prompt and removes keywords", async () => {
     let body: Record<string, unknown> | undefined;
     const fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -121,6 +134,16 @@ describe("AnthropicDraftingModel", () => {
     await session.nextStep([]);
 
     expect(body?.system).toEqual(expect.stringContaining("確かめる"));
+    expect(body?.system).toEqual(
+      expect.stringContaining(
+        "引用は、項目が求める結果か、項目が変える今の動きを述べる文だけにする。",
+      ),
+    );
+    expect(body?.system).toEqual(
+      expect.stringContaining(
+        "確認の観点は、操作と、確かめる値と、期待する結果を 1 つずつ書く。",
+      ),
+    );
     expect(body?.system).toEqual(expect.stringContaining("工数"));
     const tools = body?.tools as {
       name: string;
@@ -132,6 +155,105 @@ describe("AnthropicDraftingModel", () => {
         properties: expect.objectContaining({ keywords: expect.anything() }),
       }),
     );
+  });
+
+  it("retries once after invalid submit input and reports the error in a tool result", async () => {
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestBodies.push(
+          JSON.parse(await new Request(input, init).text()) as Record<
+            string,
+            unknown
+          >,
+        );
+        return requestBodies.length === 1
+          ? toolResponse("submit-1", "submit_draft", { items: "invalid" })
+          : validSubmitResponse();
+      },
+    );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [expect.objectContaining({ content: "宛名を修正する" })],
+    });
+    expect(requestBodies).toHaveLength(2);
+    const messages = requestBodies[1]?.messages as {
+      role: string;
+      content: unknown;
+    }[];
+    const errorResult = messages.at(-1)?.content as {
+      type: string;
+      is_error?: boolean;
+      content?: string;
+    }[];
+    expect(errorResult).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "tool_result", is_error: true }),
+      ]),
+    );
+    expect(JSON.stringify(errorResult)).toContain("invalid");
+  });
+
+  it("retries once after a text-only end turn and returns the submitted items", async () => {
+    const requestBodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestBodies.push(
+          JSON.parse(await new Request(input, init).text()) as Record<
+            string,
+            unknown
+          >,
+        );
+        return requestBodies.length === 1
+          ? Response.json({ stop_reason: "end_turn", content: [] })
+          : validSubmitResponse();
+      },
+    );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [expect.objectContaining({ content: "宛名を修正する" })],
+    });
+    expect(requestBodies).toHaveLength(2);
+    const messages = requestBodies[1]?.messages as {
+      role: string;
+      content: unknown;
+    }[];
+    const errorResult = messages.at(-1)?.content as {
+      type: string;
+      is_error?: boolean;
+      content?: string;
+    }[];
+    expect(errorResult).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "tool_result", is_error: true }),
+      ]),
+    );
+    expect(JSON.stringify(errorResult)).toContain("model stopped");
+  });
+
+  it("rejects after invalid submit input twice", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        toolResponse("submit", "submit_draft", { items: "invalid" }),
+      );
+    const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("nulls effortDays without an effort citation and removes effort only from estimate content", async () => {
