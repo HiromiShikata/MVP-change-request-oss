@@ -144,4 +144,23 @@ describe("D1 document stop", { timeout: 60000 }, () => {
     ).resolves.toBeNull();
     await expect(searchIds()).resolves.toEqual(["section-a"]);
   });
+
+  it("accepts the base branch positional document insert after migrations", async () => {
+    await expect(
+      harness.env.DB.prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(
+          "document-positional",
+          tenantId,
+          "Specification",
+          "specification",
+          null,
+          "hash-positional",
+          "succeeded",
+          null,
+          "spec.md",
+          new Date().toISOString(),
+        )
+        .run(),
+    ).resolves.toBeDefined();
+  });
 });
