@@ -148,10 +148,9 @@ describe("POST /api/change-requests/{id}/items", { timeout: 60000 }, () => {
     );
     const outputText = await output.text();
     expect(outputText).toContain("Edited manual requirement");
-    const request = await harness.request(
-      `/api/change-requests/${requestId}`,
-      { headers: { cookie } },
-    );
+    const request = await harness.request(`/api/change-requests/${requestId}`, {
+      headers: { cookie },
+    });
     expect(request.status).toBe(200);
     expect(await request.json()).toMatchObject({
       items: expect.arrayContaining([
