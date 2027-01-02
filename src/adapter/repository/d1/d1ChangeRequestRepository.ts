@@ -462,8 +462,6 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       .first<{ count: number }>();
     return row?.count ?? 0;
   }
-  // Each method runs as one D1 batch (a single transaction), so the quota
-  // check and the reservation cannot be interleaved with another request.
   async changeRequestCreateWithDraftQuota(
     value: ChangeRequestRecord,
     createdHistoryId: string,

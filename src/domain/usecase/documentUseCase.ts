@@ -88,8 +88,6 @@ async function convert(
   return splitText(text);
 }
 
-// Single forward pass: each tag is consumed once, so the cost grows linearly
-// with the input even when it holds many unmatched "<" characters.
 function htmlToText(html: string): string {
   let out = "";
   let position = 0;
