@@ -34,6 +34,7 @@ export const Confirmed: StoryObj<typeof meta> = {
               location: "第1章",
               body: "## 入力条件\n\n入力欄の値を確認します。\n\nTake ownership of https://example.test/change-request/very-long-path-that-must-wrap-at-mobile-width",
               sourceUrl: "https://example.test/spec",
+              quote: "",
             },
           ],
         },

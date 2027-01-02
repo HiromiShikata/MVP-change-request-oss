@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { sectionTextExcerpt } from "../../../../domain/entity/sectionText";
 import { AppLink } from "../../../shared/adapter/presentation/AppLink";
 import { MarkdownText } from "../../../shared/adapter/presentation/MarkdownText";
 import { sectionLocationText } from "../../../shared/adapter/presentation/sectionLocationText";
@@ -9,6 +10,7 @@ export type DocumentSectionCitationSection = {
   documentTitle: string;
   location: string;
   body: string;
+  quote: string;
   sourceUrl: string | null;
 };
 
@@ -18,8 +20,9 @@ export function DocumentSectionCitation({
   section: DocumentSectionCitationSection;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const hasOverflow = section.body.length > 200;
-  const body = expanded ? section.body : section.body.slice(0, 200);
+  const excerpt = section.quote || sectionTextExcerpt(section.body, 200);
+  const hasOverflow = excerpt.length < section.body.length;
+  const body = expanded ? section.body : excerpt;
 
   return (
     <div className="grid min-w-0 gap-2 rounded-md bg-muted p-3 text-sm">

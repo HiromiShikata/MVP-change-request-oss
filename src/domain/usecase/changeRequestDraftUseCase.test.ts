@@ -1,5 +1,19 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import {
+  CONFLICT_CHECK_SYSTEM_PROMPT,
+  GROUNDING_CHECK_SYSTEM_PROMPT,
+  METHOD_CHECK_SYSTEM_PROMPT,
+} from "@/adapter/drafting/draftingCheck";
+import { WorkersAiDraftingModel } from "@/adapter/drafting/workersAiDraftingModel";
 import { hashPassword } from "@/domain/password";
 import type {
   DraftingModel,
@@ -26,12 +40,19 @@ class ScriptedDraftingModel implements DraftingModel {
   }[] = [];
   public readonly results: DraftingSearchResult[][] = [];
   public constructor(private readonly steps: DraftingStep[]) {}
-  public startSession(request: {
-    model: string;
-    title: string;
-    body: string;
-    systemLabel: string | null;
-  }) {
+  public startSession(
+    request: {
+      model: string;
+      title: string;
+      body: string;
+      systemLabel: string | null;
+    },
+    _sectionSearch: (
+      text: string,
+    ) => Promise<
+      import("@/domain/usecase/adapter-interface/draftingModel").DraftingSection[]
+    >,
+  ) {
     this.requests.push(request);
     let index = 0;
     return {
@@ -150,6 +171,58 @@ function dependencies(
   };
 }
 
+function isCheckCall(input: unknown): boolean {
+  const system = (input as { messages: { content: string }[] }).messages[0]
+    ?.content;
+  return (
+    system === METHOD_CHECK_SYSTEM_PROMPT ||
+    system === CONFLICT_CHECK_SYSTEM_PROMPT ||
+    system === GROUNDING_CHECK_SYSTEM_PROMPT
+  );
+}
+
+function checkReplyOf(
+  input: unknown,
+  supported: { pair: number; quote: string }[],
+): unknown {
+  const messages = (input as { messages: { content: string }[] }).messages;
+  const system = messages[0]?.content;
+  const payload = JSON.parse(messages[1]?.content ?? "") as {
+    request?: string;
+    entries: { entry: number; content: string }[];
+    citations: { pair: number; entry: number; section: number }[];
+  };
+  if (system === METHOD_CHECK_SYSTEM_PROMPT)
+    return {
+      required: [
+        { sentence: payload.request ?? "", state: "the request is met" },
+      ],
+      entries: payload.entries.map(({ entry }) => ({ entry, addedMethod: "" })),
+    };
+  if (system === CONFLICT_CHECK_SYSTEM_PROMPT)
+    return {
+      entries: payload.entries.map(({ entry }) => ({
+        entry,
+        required: "the request is met",
+        entrySays: "the request is met",
+        conflict: false,
+      })),
+    };
+  const entries = new Map(
+    payload.entries.map(({ entry, content }) => [entry, content]),
+  );
+  const citedEntries = new Map(
+    payload.citations.map(({ pair, entry }) => [pair, entries.get(entry)]),
+  );
+  return {
+    supported: supported.map(({ pair, quote }) => ({
+      pair,
+      claim: citedEntries.get(pair),
+      quote,
+    })),
+  };
+}
+
 describe("change request draft use case", { timeout: 60000 }, () => {
   beforeAll(async () => {
     harness = await createTestHarness();
@@ -260,6 +333,10 @@ describe("change request draft use case", { timeout: 60000 }, () => {
             category: "estimate",
             content: "二日",
             sectionIds: ["allowed-long-section", "not-returned"],
+            quotes: {
+              "allowed-long-section": "needle",
+              "not-returned": "unavailable",
+            },
             effortDays: 2,
           },
         ],
@@ -320,6 +397,11 @@ describe("change request draft use case", { timeout: 60000 }, () => {
               "second-spec-section",
               "not-returned",
             ],
+            quotes: {
+              "first-record-section": "first query",
+              "second-spec-section": "second query",
+              "not-returned": "unavailable",
+            },
             effortDays: 2,
           },
         ],
@@ -347,6 +429,327 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       { sectionId: "second-spec-section" },
     ]);
     expect(item?.effortDays).toBe(2);
+  });
+
+  it("stores complete model text and fails explicitly when Workers AI stops for length", async () => {
+    await seedRequest("request-a", "system-a");
+    const completeContent = `${"要件本文。 ".repeat(120)}完了しました。`;
+    const completeModel = new WorkersAiDraftingModel(
+      {
+        run: async (_model, input) => ({
+          ...(isCheckCall(input)
+            ? { response: JSON.stringify(checkReplyOf(input, [])) }
+            : {
+                response: JSON.stringify({
+                  action: "submit",
+                  items: [
+                    {
+                      category: "requirement",
+                      content: completeContent,
+                      sectionIds: [],
+                      quotes: {},
+                      effortDays: null,
+                    },
+                  ],
+                }),
+              }),
+        }),
+      },
+      "model-a",
+    );
+    await changeRequestDraftRun(dependencies(completeModel), {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+    const stored = await harness.env.DB.prepare(
+      "SELECT content FROM change_request_items WHERE change_request_id=?",
+    )
+      .bind("request-a")
+      .first<{ content: string }>();
+    expect(stored?.content).toBe(completeContent);
+
+    await harness.reset();
+    await insertTenant(harness.env.DB, "tenant-a", "Tenant A");
+    await insertTenant(harness.env.DB, "tenant-b", "Tenant B");
+    await insertUser(harness.env.DB, {
+      id: "owner-a",
+      tenantId: "tenant-a",
+      email: "owner@example.com",
+      name: "Owner A",
+      passwordHash,
+    });
+    await insertRole(harness.env.DB, {
+      id: "owner-role-a",
+      tenantId: "tenant-a",
+      name: "Owner",
+      fixed: 1,
+    });
+    await harness.env.DB.batch([
+      harness.env.DB.prepare("INSERT INTO customers VALUES(?,?,?,?,?)").bind(
+        "customer-a",
+        "tenant-a",
+        "顧客 A",
+        "active",
+        "2026-12-26",
+      ),
+      harness.env.DB.prepare(
+        "INSERT INTO customer_systems VALUES(?,?,?,?,?,?)",
+      ).bind("system-a", "customer-a", "システム A", null, null, "tenant-a"),
+    ]);
+    await seedRequest("request-a", "system-a");
+    const truncatedModel = new WorkersAiDraftingModel(
+      {
+        run: async () => ({
+          response:
+            '{"action":"submit","items":[{"category":"requirement","content":"未完了","sectionIds":[],"quotes":{},"effortDays":null}]}',
+          choices: [{ finish_reason: "length" }],
+        }),
+      },
+      "model-a",
+    );
+    await changeRequestDraftRun(dependencies(truncatedModel), {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+    const status = await harness.env.DB.prepare(
+      "SELECT status FROM change_requests WHERE id=?",
+    )
+      .bind("request-a")
+      .first<{ status: string }>();
+    expect(status?.status).toBe("draft_failed");
+  });
+
+  it("stores a citation from an item-specific section search", async () => {
+    await seedRequest("request-a", "system-a");
+    await seedDocument({
+      id: "item-search-document",
+      systemId: "system-a",
+      body: "The address must appear on the invoice.",
+    });
+    const calls: string[] = [];
+    const model = new WorkersAiDraftingModel(
+      {
+        run: async (_model, input) => {
+          const messages = (
+            input as { messages: { role: string; content: string }[] }
+          ).messages;
+          const systemPrompt =
+            messages.find((message) => message.role === "system")?.content ??
+            "";
+          calls.push(systemPrompt);
+          if (systemPrompt.startsWith("You select citations"))
+            return {
+              response: JSON.stringify({
+                selections: [
+                  { entry: 0, sectionId: "item-search-document-section" },
+                ],
+              }),
+            };
+          if (isCheckCall(input))
+            return {
+              response: JSON.stringify(
+                checkReplyOf(input, [
+                  { pair: 0, quote: "The address must appear on the invoice." },
+                ]),
+              ),
+            };
+          return {
+            response: JSON.stringify({
+              action: "submit",
+              items: [
+                {
+                  category: "requirement",
+                  content: "Show the address on the invoice",
+                  sectionIds: [],
+                  quotes: {},
+                  effortDays: null,
+                },
+              ],
+            }),
+          };
+        },
+      },
+      "model-a",
+    );
+
+    await changeRequestDraftRun(dependencies(model), {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+
+    expect(
+      calls.some((prompt) => prompt.startsWith("You select citations")),
+    ).toBe(true);
+    const links = await harness.env.DB.prepare(
+      "SELECT document_section_id AS sectionId FROM change_request_item_document_sections WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE change_request_id=?)",
+    )
+      .bind("request-a")
+      .all<{ sectionId: string }>();
+    expect(links.results).toEqual([
+      { sectionId: "item-search-document-section" },
+    ]);
+  });
+
+  it("stores every category item in order and only supported citation links", async () => {
+    await seedRequest("request-a", "system-a");
+    for (const id of ["evidence-a", "evidence-b", "evidence-c", "evidence-d"])
+      await seedDocument({
+        id,
+        systemId: "system-a",
+        body: "keyword supporting sentence",
+      });
+
+    const model = new WorkersAiDraftingModel(
+      {
+        run: async (_model, input) => {
+          const messages = input as {
+            messages: { role: string; content: string }[];
+          };
+          if (isCheckCall(input))
+            return {
+              response: JSON.stringify(
+                checkReplyOf(
+                  input,
+                  [0, 2, 4, 6].map((pair) => ({
+                    pair,
+                    quote: "keyword supporting sentence",
+                  })),
+                ),
+              ),
+            };
+          if (
+            messages.messages.some((message) =>
+              message.content.includes("検索結果:"),
+            )
+          )
+            return {
+              response: JSON.stringify({
+                action: "submit",
+                items: [
+                  {
+                    category: "requirement",
+                    content: "要件一",
+                    sectionIds: ["evidence-a-section", "evidence-b-section"],
+                    quotes: {
+                      "evidence-a-section": "keyword supporting sentence",
+                      "evidence-b-section": "keyword supporting sentence",
+                    },
+                    effortDays: null,
+                  },
+                  {
+                    category: "requirement",
+                    content: "要件二",
+                    sectionIds: ["evidence-b-section"],
+                    quotes: {
+                      "evidence-b-section": "keyword supporting sentence",
+                    },
+                    effortDays: null,
+                  },
+                  {
+                    category: "affected_scope",
+                    content: "範囲一",
+                    sectionIds: ["evidence-c-section"],
+                    quotes: {
+                      "evidence-c-section": "keyword supporting sentence",
+                    },
+                    effortDays: null,
+                  },
+                  {
+                    category: "affected_scope",
+                    content: "範囲二",
+                    sectionIds: ["evidence-d-section"],
+                    quotes: {
+                      "evidence-d-section": "keyword supporting sentence",
+                    },
+                    effortDays: null,
+                  },
+                  {
+                    category: "test_viewpoint",
+                    content: "確認一",
+                    sectionIds: ["evidence-a-section"],
+                    quotes: {
+                      "evidence-a-section": "keyword supporting sentence",
+                    },
+                    effortDays: null,
+                  },
+                  {
+                    category: "test_viewpoint",
+                    content: "確認二",
+                    sectionIds: ["evidence-c-section"],
+                    quotes: {
+                      "evidence-c-section": "keyword supporting sentence",
+                    },
+                    effortDays: null,
+                  },
+                  {
+                    category: "estimate",
+                    content: "見積一",
+                    sectionIds: ["evidence-b-section"],
+                    quotes: {
+                      "evidence-b-section": "keyword supporting sentence",
+                    },
+                    effortDays: 2,
+                  },
+                  {
+                    category: "estimate",
+                    content: "見積二",
+                    sectionIds: ["evidence-d-section"],
+                    quotes: {
+                      "evidence-d-section": "keyword supporting sentence",
+                    },
+                    effortDays: 3,
+                  },
+                ],
+              }),
+            };
+          return { response: '{"action":"search","queries":["keyword"]}' };
+        },
+      },
+      "model-a",
+    );
+
+    await changeRequestDraftRun(dependencies(model), {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+
+    const stored = await harness.env.DB.prepare(
+      "SELECT id,category,content FROM change_request_items WHERE change_request_id=? ORDER BY position",
+    )
+      .bind("request-a")
+      .all<{ id: string; category: string; content: string }>();
+    expect(
+      stored.results.map(({ category, content }) => ({ category, content })),
+    ).toEqual([
+      { category: "requirement", content: "要件一" },
+      { category: "requirement", content: "要件二" },
+      { category: "affected_scope", content: "範囲一" },
+      { category: "affected_scope", content: "範囲二" },
+      { category: "test_viewpoint", content: "確認一" },
+      { category: "test_viewpoint", content: "確認二" },
+      { category: "estimate", content: "見積一" },
+      { category: "estimate", content: "見積二" },
+    ]);
+
+    const citations = [];
+    for (const item of stored.results) {
+      const links = await harness.env.DB.prepare(
+        "SELECT document_section_id AS sectionId FROM change_request_item_document_sections WHERE change_request_item_id=?",
+      )
+        .bind(item.id)
+        .all<{ sectionId: string }>();
+      citations.push(links.results.map(({ sectionId }) => sectionId));
+    }
+    expect(citations).toEqual([
+      ["evidence-a-section"],
+      ["evidence-b-section"],
+      [],
+      ["evidence-d-section"],
+      [],
+      ["evidence-c-section"],
+      [],
+      [],
+    ]);
   });
 
   it.each([
@@ -476,5 +879,47 @@ describe("change request draft use case", { timeout: 60000 }, () => {
       .first<{ status: string }>();
     expect(status?.status).toBe("draft_failed");
     expect(mailer.failures).toHaveLength(1);
+  });
+  it("saves only returned sections with a non-empty quote", async () => {
+    await seedRequest("request-a", "system-a");
+    await seedDocument({
+      id: "a",
+      systemId: "system-a",
+      body: "shared searchable sentence a",
+    });
+    await seedDocument({
+      id: "b",
+      systemId: "system-a",
+      body: "shared searchable sentence b",
+    });
+    const model = new ScriptedDraftingModel([
+      { kind: "search", searches: [{ callId: "search", query: "shared" }] },
+      {
+        kind: "submit",
+        items: [
+          {
+            category: "requirement",
+            content: "要件",
+            sectionIds: ["a-section", "b-section"],
+            quotes: { "a-section": "shared searchable sentence a" },
+            effortDays: null,
+          },
+        ],
+      },
+    ]);
+    const deps = dependencies(model);
+    const replace = vi
+      .spyOn(deps.changeRequests, "changeRequestReplaceItems")
+      .mockResolvedValue();
+    await changeRequestDraftRun(deps, {
+      tenantId: "tenant-a",
+      changeRequestId: "request-a",
+    });
+    expect(replace).toHaveBeenCalledWith("tenant-a", "request-a", [
+      expect.objectContaining({
+        sectionIds: ["a-section"],
+        quotes: { "a-section": "shared searchable sentence a" },
+      }),
+    ]);
   });
 });

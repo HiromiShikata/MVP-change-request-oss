@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { extractText, getDocumentProxy } from "unpdf";
 import { type Actor, actorRequirePermission } from "../entity/actor";
 import { DomainError } from "../entity/domainError";
+import { sectionTextSplit } from "../entity/sectionText";
 import {
   LONG_TEXT_MAX_LENGTH,
   ONE_LINE_TEXT_MAX_LENGTH,
@@ -34,19 +35,33 @@ function splitText(text: string): Array<{ location: string; body: string }> {
   const sections: Array<{ location: string; body: string }> = [];
   const path: string[] = [];
   let body: string[] = [];
+  let fence: { marker: string; length: number } | null = null;
   const flush = () => {
     const value = body.join("\n").trim();
     if (value)
-      for (let offset = 0; offset < value.length; offset += 2000)
+      for (const sectionBody of sectionTextSplit(value, 2000))
         sections.push({
           location: path.join(" / ") || "本文",
-          body: value.slice(offset, offset + 2000),
+          body: sectionBody,
         });
     body = [];
   };
   for (const line of lines) {
+    const fenceLine = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/u);
+    if (fenceLine) {
+      const marker = fenceLine[1] ?? "";
+      if (!fence) fence = { marker: marker.charAt(0), length: marker.length };
+      else if (
+        marker[0] === fence.marker &&
+        marker.length >= fence.length &&
+        !(fenceLine[2] ?? "").trim()
+      )
+        fence = null;
+      body.push(line);
+      continue;
+    }
     const heading = line.match(/^(#{1,6})\s+(.+?)\s*$/);
-    if (!heading) {
+    if (!heading || fence) {
       body.push(line);
       continue;
     }

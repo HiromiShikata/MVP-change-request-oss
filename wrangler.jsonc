@@ -17,7 +17,7 @@
   ],
   "vars": {
     "APP_ORIGIN": "https://mvp-change-request.web-proxy-script.workers.dev",
-    "DRAFTING_PROVIDER": "workers-ai"
+    "DRAFTING_PROVIDER": "anthropic"
   },
   "ai": { "binding": "AI" },
   "assets": {

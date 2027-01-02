@@ -10,7 +10,11 @@ import {
   ONE_LINE_TEXT_MAX_LENGTH,
   requireTextWithinLimit,
 } from "../entity/textLimit";
-import type { DocumentKind } from "./adapter-interface/draftingModel";
+import type {
+  DocumentKind,
+  DraftingItemProposal,
+  DraftingSearchResult,
+} from "./adapter-interface/draftingModel";
 import type {
   ChangeRequestRepository,
   DraftQuotaReservation,
@@ -750,19 +754,31 @@ export async function changeRequestDraftRun(
   if (request?.status !== "drafting") return;
   try {
     const tenant = await dependencies.tenants.findById(input.tenantId);
-    const session = dependencies.draftingModel.startSession({
-      model: tenant?.aiModel ?? "claude-sonnet-5-6",
-      title: request.title,
-      body: request.body,
-      systemLabel: request.systemName,
-    });
-    let results: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
-      [];
-    const allResults: import("./adapter-interface/draftingModel").DraftingSearchResult[] =
-      [];
-    let submitted:
-      | import("./adapter-interface/draftingModel").DraftingItemProposal[]
-      | null = null;
+    const allResults: DraftingSearchResult[] = [];
+    const session = dependencies.draftingModel.startSession(
+      {
+        model: tenant?.aiModel ?? "claude-sonnet-5-6",
+        title: request.title,
+        body: request.body,
+        systemLabel: request.systemName,
+      },
+      async (query) => {
+        const sections = await repository.sectionSearch(
+          {
+            tenantId: input.tenantId,
+            customerSystemId: request.customerSystemId,
+          },
+          query,
+        );
+        allResults.push({
+          callId: `citation-${allResults.length}`,
+          sections,
+        });
+        return sections;
+      },
+    );
+    let results: DraftingSearchResult[] = [];
+    let submitted: DraftingItemProposal[] | null = null;
     for (let attempt = 0; attempt < 8; attempt += 1) {
       allResults.push(...results);
       const step = await session.nextStep(results);
@@ -797,7 +813,22 @@ export async function changeRequestDraftRun(
       input.changeRequestId,
       submitted.map((item) => ({
         ...item,
-        sectionIds: item.sectionIds.filter((id) => returned.has(id)),
+        sectionIds: item.sectionIds.filter(
+          (id) =>
+            returned.has(id) &&
+            typeof item.quotes?.[id] === "string" &&
+            item.quotes[id].trim().length > 0,
+        ),
+        quotes: Object.fromEntries(
+          item.sectionIds
+            .filter(
+              (id) =>
+                returned.has(id) &&
+                typeof item.quotes?.[id] === "string" &&
+                item.quotes[id].trim().length > 0,
+            )
+            .map((id) => [id, item.quotes[id] ?? ""]),
+        ),
         effortDays:
           item.category === "estimate" &&
           item.sectionIds.some((id) =>

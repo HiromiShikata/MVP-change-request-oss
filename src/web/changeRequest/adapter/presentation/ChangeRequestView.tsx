@@ -20,6 +20,7 @@ type Section = {
   sourceUrl: string | null;
   location: string;
   body: string;
+  quote: string;
 };
 type Item = {
   id: string;

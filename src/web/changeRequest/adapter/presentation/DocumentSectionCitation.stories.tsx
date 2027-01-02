@@ -13,6 +13,7 @@ const section = {
   documentTitle: "ログイン仕様書",
   location: "第1章 / 入力欄",
   sourceUrl: "https://example.test/spec",
+  quote: "",
 };
 
 export const ShortBody: StoryObj<typeof meta> = {
@@ -21,6 +22,16 @@ export const ShortBody: StoryObj<typeof meta> = {
 
 export const LongBody: StoryObj<typeof meta> = {
   args: { section: { ...section, body: "入力条件\n".repeat(80) } },
+};
+
+export const QuotedBody: StoryObj<typeof meta> = {
+  args: {
+    section: {
+      ...section,
+      body: `${"入力条件\n".repeat(80)}メールアドレスは必須です。ほかの項目は任意です。`,
+      quote: "メールアドレスは必須です。",
+    },
+  },
 };
 
 export const MarkdownLinkLocation: StoryObj<typeof meta> = {

@@ -1,9 +1,9 @@
 import type {
-  ChangeRequestItemInput,
   ChangeRequestRecord,
   ChangeRequestRepository,
   CustomerSystemSummary,
   DraftQuotaReservation,
+  Section,
 } from "../../../domain/usecase/adapter-interface/repository/changeRequestRepository";
 import type { DocumentCreate } from "../../../domain/usecase/adapter-interface/repository/documentRepository";
 
@@ -40,6 +40,89 @@ function required<T>(value: T | null | undefined): T {
   if (value === null || value === undefined)
     throw new Error("保存したデータが見つかりません");
   return value;
+}
+
+type SectionSearchRow = {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  documentKind: Section["documentKind"];
+  sourceUrl: string | null;
+  location: string;
+  body: string;
+};
+
+type MatchedSectionRow = SectionSearchRow & {
+  position: number;
+  [termFlag: `term${number}`]: number;
+};
+
+function countOccurrences(body: string, term: string): number {
+  const lowerBody = body.toLowerCase();
+  const lowerTerm = term.toLowerCase();
+  let count = 0;
+  let index = lowerBody.indexOf(lowerTerm);
+  while (lowerTerm.length > 0 && index !== -1) {
+    count += 1;
+    index = lowerBody.indexOf(lowerTerm, index + lowerTerm.length);
+  }
+  return count;
+}
+
+function rankSectionRows(
+  rows: MatchedSectionRow[],
+  terms: string[],
+): Section[] {
+  const termWeights = terms.map((_, index) => {
+    const documentFrequency = rows.filter(
+      (row) => row[`term${index}`] === 1,
+    ).length;
+    return documentFrequency === 0
+      ? 0
+      : Math.log(rows.length / documentFrequency);
+  });
+  const scored = rows.map((row) => {
+    const score = termWeights.reduce(
+      (total, weight, index) =>
+        total + (row[`term${index}`] === 1 ? weight : 0),
+      0,
+    );
+    const occurrences = terms.reduce(
+      (total, term) => total + countOccurrences(row.body, term),
+      0,
+    );
+    return {
+      row,
+      score,
+      density: occurrences / Math.max(1, [...row.body].length),
+    };
+  });
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.density - a.density ||
+      a.row.position - b.row.position ||
+      (a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0),
+  );
+  const chunksPerLocation = new Map<string, number>();
+  const ranked: Section[] = [];
+  for (const { row } of scored) {
+    if (ranked.length === 8) break;
+    const key = JSON.stringify([row.documentId, row.location]);
+    const chunks = chunksPerLocation.get(key) ?? 0;
+    if (chunks >= 2) continue;
+    chunksPerLocation.set(key, chunks + 1);
+    ranked.push({
+      id: row.id,
+      documentId: row.documentId,
+      documentTitle: row.documentTitle,
+      documentKind: row.documentKind,
+      sourceUrl: row.sourceUrl,
+      location: row.location,
+      body: row.body,
+    });
+  }
+  return ranked;
 }
 
 export class D1ChangeRequestRepository implements ChangeRequestRepository {
@@ -286,39 +369,31 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
     query: { tenantId: string; customerSystemId: string | null },
     text: string,
   ) {
-    const escaped = text.replace(/[\\%_]/g, "\\$&");
-    const short = [...text].length < 3;
-    const searchTerms = text.trim() ? text.trim().split(/\s+/) : [""];
-    const searchConditions = searchTerms
-      .map(() => "s.body LIKE ? ESCAPE '\\'")
-      .join(" AND ");
+    const searchTerms = text.trim()
+      ? [...new Set(text.trim().split(/\s+/))]
+      : [""];
     const rows = await this.database
       .prepare(
-        short
-          ? "SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND NOT EXISTS(SELECT 1 FROM document_stops ds WHERE ds.document_id=d.id) AND s.body LIKE ? ESCAPE '\\' AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8"
-          : `SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body FROM document_sections s JOIN documents d ON d.id=s.document_id WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND NOT EXISTS(SELECT 1 FROM document_stops ds WHERE ds.document_id=d.id) AND ${searchConditions} AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?))) LIMIT 8`,
+        `WITH RECURSIVE matched AS (SELECT s.id,s.document_id documentId,d.title documentTitle,d.kind documentKind,d.source_url sourceUrl,s.location,s.body,s.position,t.key termIndex FROM document_sections s JOIN documents d ON d.id=s.document_id JOIN json_each(?) t ON instr(lower(s.body), lower(t.value)) > 0 WHERE d.tenant_id=? AND d.ingest_status='succeeded' AND NOT EXISTS(SELECT 1 FROM document_stops ds WHERE ds.document_id=d.id) AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id)) OR (? IS NOT NULL AND EXISTS(SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id AND x.customer_system_id=?)))), weighted AS (SELECT *,COUNT(*) OVER (PARTITION BY termIndex) frequency FROM matched), numbered AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY id ORDER BY termIndex) termNumber,COUNT(*) OVER (PARTITION BY id) termCount FROM weighted), scored(id,termNumber,rarity) AS (SELECT id,termNumber,1.0 / frequency FROM numbered WHERE termNumber=1 UNION ALL SELECT n.id,n.termNumber,scored.rarity + 1.0 / n.frequency FROM scored JOIN numbered n ON n.id=scored.id AND n.termNumber=scored.termNumber+1), flags AS (SELECT id,json_group_array(termIndex) termIndices FROM numbered GROUP BY id) SELECT n.id,n.documentId,n.documentTitle,n.documentKind,n.sourceUrl,n.location,n.body,n.position,flags.termIndices FROM numbered n JOIN scored ON scored.id=n.id AND scored.termNumber=n.termNumber JOIN flags ON flags.id=n.id WHERE n.termNumber=n.termCount ORDER BY scored.rarity DESC,n.position ASC,n.id DESC LIMIT 1000`,
       )
       .bind(
-        ...(short
-          ? [
-              query.tenantId,
-              `%${escaped}%`,
-              query.customerSystemId,
-              query.customerSystemId,
-              query.customerSystemId,
-            ]
-          : [
-              query.tenantId,
-              ...searchTerms.map(
-                (term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`,
-              ),
-              query.customerSystemId,
-              query.customerSystemId,
-              query.customerSystemId,
-            ]),
+        JSON.stringify(searchTerms),
+        query.tenantId,
+        query.customerSystemId,
+        query.customerSystemId,
+        query.customerSystemId,
       )
-      .all<any>();
-    return rows.results;
+      .all<SectionSearchRow & { position: number; termIndices: string }>();
+    const matchedRows: MatchedSectionRow[] = rows.results.map((row) => {
+      const flags = Object.fromEntries(
+        (JSON.parse(row.termIndices) as number[]).map((index) => [
+          `term${index}`,
+          1,
+        ]),
+      );
+      return { ...row, ...flags };
+    });
+    return rankSectionRows(matchedRows, searchTerms);
   }
   async changeRequestList(tenantId: string, _actorId: string) {
     return (
@@ -367,7 +442,7 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       item.sections = (
         await this.database
           .prepare(
-            "SELECT s.id,s.document_id documentId,d.title documentTitle,d.source_url sourceUrl,s.location,s.body FROM change_request_item_document_sections x JOIN document_sections s ON s.id=x.document_section_id JOIN documents d ON d.id=s.document_id WHERE x.change_request_item_id=?",
+            "SELECT s.id,s.document_id documentId,d.title documentTitle,d.source_url sourceUrl,s.location,s.body,COALESCE(q.quote, '') quote FROM change_request_item_document_sections x LEFT JOIN change_request_item_section_quotes q ON q.change_request_item_id=x.change_request_item_id AND q.document_section_id=x.document_section_id JOIN document_sections s ON s.id=x.document_section_id JOIN documents d ON d.id=s.document_id WHERE x.change_request_item_id=?",
           )
           .bind(item.id)
           .all<any>()
@@ -398,6 +473,12 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
   async changeRequestReplaceItems(tenantId: string, id: string, items: any[]) {
     const replaceable =
       "tenant_id=? AND change_request_id=? AND review_status<>'confirmed' AND NOT EXISTS (SELECT 1 FROM change_request_manual_items WHERE change_request_manual_items.tenant_id=change_request_items.tenant_id AND change_request_manual_items.item_id=change_request_items.id)";
+    await this.database
+      .prepare(
+        `DELETE FROM change_request_item_section_quotes WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE ${replaceable})`,
+      )
+      .bind(tenantId, id)
+      .run();
     await this.database
       .prepare(
         `DELETE FROM change_request_item_document_sections WHERE change_request_item_id IN (SELECT id FROM change_request_items WHERE ${replaceable})`,
@@ -432,13 +513,25 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
           item.effortDays,
         )
         .run();
-      for (const sectionId of item.sectionIds)
-        await this.database
-          .prepare(
-            "INSERT INTO change_request_item_document_sections VALUES(?,?,?)",
-          )
-          .bind(crypto.randomUUID(), itemId, sectionId)
-          .run();
+      for (const sectionId of item.sectionIds) {
+        const statements = [
+          this.database
+            .prepare(
+              "INSERT INTO change_request_item_document_sections VALUES(?,?,?)",
+            )
+            .bind(crypto.randomUUID(), itemId, sectionId),
+        ];
+        const quote = item.quotes?.[sectionId];
+        if (quote)
+          statements.push(
+            this.database
+              .prepare(
+                "INSERT INTO change_request_item_section_quotes VALUES(?,?,?)",
+              )
+              .bind(itemId, sectionId, quote),
+          );
+        await this.database.batch(statements);
+      }
     }
   }
   async changeRequestAddItem(

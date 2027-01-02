@@ -18,7 +18,9 @@ export function string(value: unknown): string {
 export function proposal(value: unknown): DraftingItemProposal {
   const item = record(value);
   const category = string(item.category);
+  const quotes = record(item.quotes);
   if (
+    !Object.values(quotes).every((quote) => typeof quote === "string") ||
     !categories.has(category) ||
     typeof item.content !== "string" ||
     !Array.isArray(item.sectionIds) ||
@@ -30,6 +32,7 @@ export function proposal(value: unknown): DraftingItemProposal {
     category: category as DraftingItemProposal["category"],
     content: item.content,
     sectionIds: item.sectionIds,
+    quotes: quotes as Record<string, string>,
     effortDays: item.effortDays as number | null,
   };
 }

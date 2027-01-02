@@ -43,6 +43,7 @@ const section = {
   documentTitle: "仕様書",
   location: "第1章",
   body: "本文",
+  quote: "",
   sourceUrl: null,
 };
 
@@ -60,15 +61,15 @@ describe("DocumentSectionCitation", () => {
     );
   });
 
-  it("shows only the first 200 body characters until expansion", () => {
-    const marker = "HIDDEN_MARKER";
-    const longBody = `${"a".repeat(200)}${marker}`;
+  it("shows a boundary-safe excerpt until expansion", () => {
+    const marker = "boundaryWord";
+    const longBody = `${"word ".repeat(39)}${marker} tail`;
 
     render(
       <DocumentSectionCitation section={{ ...section, body: longBody }} />,
     );
 
-    expect(screen.getByText("a".repeat(200))).toBeTruthy();
+    expect(screen.getByText("word ".repeat(39).trim())).toBeTruthy();
     expect(screen.queryByText(marker)).toBeNull();
     const button = screen.getByRole("button");
     expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -142,4 +143,30 @@ describe("DocumentSectionCitation", () => {
       expect(screen.queryAllByRole("button")).toHaveLength(buttonCount);
     },
   );
+  it("shows the quoted Markdown instead of the unrelated opening and expands the full body", () => {
+    const body =
+      "Unrelated opening sentence.\n\nThe **supported statement** appears here.";
+    render(
+      <DocumentSectionCitation
+        section={{
+          ...section,
+          body,
+          quote: "The **supported statement** appears here.",
+        }}
+      />,
+    );
+    expect(screen.getByText("supported statement").tagName).toBe("STRONG");
+    expect(screen.queryByText(/Unrelated opening sentence/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "全文を表示" }));
+    expect(screen.getByText(/Unrelated opening sentence/)).toBeTruthy();
+  });
+
+  it("uses the existing excerpt when the quote is empty", () => {
+    const body = `${"opening ".repeat(30)}ending marker`;
+    render(
+      <DocumentSectionCitation section={{ ...section, body, quote: "" }} />,
+    );
+    expect(screen.getByText(/opening/)).toBeTruthy();
+    expect(screen.queryByText(/ending marker/)).toBeNull();
+  });
 });

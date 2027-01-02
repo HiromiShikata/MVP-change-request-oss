@@ -14,6 +14,9 @@ export type DraftingSection = {
   location: string;
   body: string;
 };
+export type DraftingSectionSearch = (
+  text: string,
+) => Promise<DraftingSection[]>;
 export type DraftingSearchResult = {
   callId: string;
   sections: DraftingSection[];
@@ -22,6 +25,7 @@ export type DraftingItemProposal = {
   category: ChangeRequestItemCategory;
   content: string;
   sectionIds: string[];
+  quotes: Record<string, string>;
   effortDays: number | null;
 };
 export type DraftingStep =
@@ -33,5 +37,8 @@ export interface DraftingSession {
 export interface DraftingModel {
   /** True when startSession uses DraftingRequest.model; false when it ignores it. */
   readonly honorsRequestModel?: boolean;
-  startSession(request: DraftingRequest): DraftingSession;
+  startSession(
+    request: DraftingRequest,
+    sectionSearch: DraftingSectionSearch,
+  ): DraftingSession;
 }
