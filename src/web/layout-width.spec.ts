@@ -105,6 +105,35 @@ test("AppLayout keeps the left menu in the viewport while scrolling a long page"
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(800);
 });
 
+for (const viewport of [390, 1440]) {
+  test(`PermissionDenied aligns with PageHeading at ${viewport}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport, height: 844 });
+    await page.goto("/iframe.html?id=permissiondenied--default&viewMode=story");
+    await page.waitForSelector("#storybook-root h1");
+    const permissionHeading = page.locator("#storybook-root h1").first();
+    const permissionBox = await permissionHeading.evaluate((element) =>
+      element.getBoundingClientRect(),
+    );
+    await expect(
+      page.getByText(
+        "テナントの Owner に、この画面を使う権限の付与を依頼してください。",
+      ),
+    ).toHaveCount(1);
+
+    await page.goto("/iframe.html?id=pageheading--default&viewMode=story");
+    await page.waitForSelector("#storybook-root h1");
+    const pageHeading = page.locator("#storybook-root h1").first();
+    const pageHeadingBox = await pageHeading.evaluate((element) =>
+      element.getBoundingClientRect(),
+    );
+
+    expect(permissionBox.x).toBe(pageHeadingBox.x);
+    expect(permissionBox.y).toBe(pageHeadingBox.y);
+  });
+}
+
 type StorybookChannelGlobal = {
   __STORYBOOK_ADDONS_CHANNEL__?: {
     emit: (eventName: string, payload: unknown) => void;
