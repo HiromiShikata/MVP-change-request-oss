@@ -89,6 +89,45 @@ function scriptedAi(scripted: unknown[], sentence = checkedSentence) {
   };
 }
 
+function fixedAi(replies: unknown[]) {
+  const calls: { model: string; input: unknown }[] = [];
+  return {
+    calls,
+    ai: {
+      run: async (model: string, input: unknown) => {
+        calls.push({ model, input: JSON.parse(JSON.stringify(input)) });
+        const reply = replies.shift();
+        if (reply === undefined) throw new Error("no scripted reply");
+        return { response: reply };
+      },
+    },
+  };
+}
+
+const validMethodReply = {
+  required: [{ sentence: checkedSentence, state: "the address changes" }],
+  entries: [
+    {
+      entry: 0,
+      addedMethod: "",
+      section: -1,
+      quote: "",
+      unwrittenTargets: [],
+    },
+  ],
+};
+
+const validConflictReply = {
+  entries: [
+    {
+      entry: 0,
+      required: "the address changes",
+      entrySays: "the address changes",
+      conflict: false,
+    },
+  ],
+};
+
 function expandCheckResults(results: unknown[]): unknown[] {
   return results.flatMap((result) => {
     if (typeof result !== "object" || result === null) return [result];
@@ -145,6 +184,281 @@ function scriptedAiResults(scripted: unknown[]) {
 
 describe("WorkersAiDraftingModel", () => {
   const noSectionSearch = async (): Promise<DraftingSection[]> => [];
+
+  it("keeps a method stated in a found section and cites that section", async () => {
+    const section = {
+      id: "section-method",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The invoice address is selected from the dropdown.",
+    };
+    const { ai, calls } = fixedAi([
+      JSON.stringify({ action: "search", queries: ["address"] }),
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          {
+            content: "Change the invoice address",
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      }),
+      JSON.stringify({
+        required: [{ sentence: checkedSentence, state: "the address changes" }],
+        entries: [
+          {
+            entry: 0,
+            addedMethod: "dropdown",
+            section: 0,
+            quote: section.body,
+            unwrittenTargets: [],
+          },
+        ],
+      }),
+      JSON.stringify(validConflictReply),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await session.nextStep([]);
+    await expect(
+      session.nextStep([{ callId: "search-1-0", sections: [section] }]),
+    ).resolves.toMatchObject({
+      items: [
+        {
+          content: "Change the invoice address",
+          sectionIds: [section.id],
+          quotes: { [section.id]: section.body },
+        },
+      ],
+    });
+    expect(JSON.stringify(calls[2]?.input)).toContain('"sections"');
+  });
+
+  it("drops a method that is written nowhere", async () => {
+    const { ai } = fixedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          {
+            content: "Change the invoice address using a dropdown",
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      }),
+      JSON.stringify({
+        required: [{ sentence: checkedSentence, state: "the address changes" }],
+        entries: [
+          {
+            entry: 0,
+            addedMethod: "dropdown",
+            section: -1,
+            quote: "",
+            unwrittenTargets: [],
+          },
+        ],
+      }),
+      JSON.stringify(validConflictReply),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const drops: DraftingDrop[] = [];
+    const session = new WorkersAiDraftingModel(ai, "model-a", (drop) =>
+      drops.push(drop),
+    ).startSession(request, noSectionSearch);
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [],
+    });
+    expect(drops).toContainEqual({
+      category: "requirement",
+      content: "Change the invoice address using a dropdown",
+      reason: "names a way to make the change that the request does not name",
+    });
+  });
+
+  it("retries a malformed check once and uses the second reply", async () => {
+    const { ai, calls } = fixedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          {
+            content: "Change the invoice address",
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      }),
+      "not json",
+      JSON.stringify(validMethodReply),
+      JSON.stringify(validConflictReply),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).resolves.toMatchObject({
+      kind: "submit",
+      items: [{ content: "Change the invoice address" }],
+    });
+    expect(calls).toHaveLength(5);
+  });
+
+  it("fails after two malformed check replies", async () => {
+    const { ai, calls } = fixedAi([
+      JSON.stringify({
+        action: "submit",
+        requirement: [
+          {
+            content: "Change the invoice address",
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      }),
+      "not json",
+      "still not json",
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow("invalid draft check");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("removes a citation whose claim is not part of an estimate entry", async () => {
+    const section = {
+      id: "section-estimate",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The invoice address is displayed on the invoice.",
+    };
+    const { ai } = fixedAi([
+      JSON.stringify({
+        action: "submit",
+        estimate: [
+          {
+            content: "Estimate the invoice address change",
+            sectionIds: [section.id],
+            effortDays: 2,
+          },
+        ],
+      }),
+      JSON.stringify(validMethodReply),
+      JSON.stringify(validConflictReply),
+      JSON.stringify({
+        supported: [
+          {
+            pair: 0,
+            claim: "unrelated feature",
+            quote: section.body,
+          },
+        ],
+      }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(
+      session.nextStep([{ callId: "search-1-0", sections: [section] }]),
+    ).resolves.toMatchObject({
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("drops an affected scope with an unwritten target and keeps a written target", async () => {
+    const section = {
+      id: "section-screen",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "1",
+      body: "The Admin screen shows the invoice address.",
+    };
+    const { ai } = fixedAi([
+      JSON.stringify({ action: "search", queries: ["screen"] }),
+      JSON.stringify({
+        action: "submit",
+        affected_scope: [
+          {
+            content: "Change the Admin screen",
+            sectionIds: [],
+            effortDays: null,
+          },
+          {
+            content: "Change the Billing screen",
+            sectionIds: [],
+            effortDays: null,
+          },
+        ],
+      }),
+      JSON.stringify({
+        required: [{ sentence: checkedSentence, state: "the address changes" }],
+        entries: [
+          {
+            entry: 0,
+            addedMethod: "",
+            section: -1,
+            quote: "",
+            unwrittenTargets: ["Admin screen"],
+          },
+          {
+            entry: 1,
+            addedMethod: "",
+            section: -1,
+            quote: "",
+            unwrittenTargets: ["Billing screen"],
+          },
+        ],
+      }),
+      JSON.stringify({
+        entries: [
+          {
+            entry: 0,
+            required: "the address changes",
+            entrySays: "the address changes",
+            conflict: false,
+          },
+          {
+            entry: 1,
+            required: "the address changes",
+            entrySays: "the address changes",
+            conflict: false,
+          },
+        ],
+      }),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const drops: DraftingDrop[] = [];
+    const session = new WorkersAiDraftingModel(ai, "model-a", (drop) =>
+      drops.push(drop),
+    ).startSession(request, noSectionSearch);
+
+    await session.nextStep([]);
+    await expect(
+      session.nextStep([{ callId: "search-1-0", sections: [section] }]),
+    ).resolves.toMatchObject({
+      items: [{ content: "Change the Admin screen" }],
+    });
+    expect(drops).toContainEqual({
+      category: "affected_scope",
+      content: "Change the Billing screen",
+      reason:
+        "names a screen, report or data that is not written in the request or documents",
+    });
+  });
 
   it("submits multiple separately categorized request sentences", async () => {
     const { ai } = scriptedAi([
