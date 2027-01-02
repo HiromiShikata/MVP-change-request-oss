@@ -15,6 +15,8 @@ export function statesEffort(quote: string): boolean {
 }
 
 export function withoutEffortStatement(content: string): string {
+  if (!statesEffort(content)) return content;
+
   const withoutParenthesisedEffort = content.replace(
     /（[^（）]*）|\([^()]*\)/g,
     (part) => (statesEffort(part.slice(1, -1)) ? "" : part),
