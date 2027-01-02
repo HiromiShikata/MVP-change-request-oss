@@ -24,6 +24,8 @@ describe("withoutEffortStatement", () => {
     ["予定日は3月5日。実装に2日。", "予定日は3月5日。"],
     ["（工数は未定）。確認。", "（工数は未定）。確認。"],
     ["3人日。", ""],
+    ["テスト追加", "テスト追加"],
+    ["確認する。テスト追加", "確認する。テスト追加"],
   ])("removes effort statements from %s", (content, expected) => {
     expect(withoutEffortStatement(content)).toBe(expected);
   });

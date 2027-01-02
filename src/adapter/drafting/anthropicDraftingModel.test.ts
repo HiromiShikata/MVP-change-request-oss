@@ -104,13 +104,15 @@ describe("AnthropicDraftingModel", () => {
 
   it("sends Japanese verification and effort instructions as the system prompt and removes keywords", async () => {
     let body: Record<string, unknown> | undefined;
-    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      body = JSON.parse(await new Request(input, init).text()) as Record<
-        string,
-        unknown
-      >;
-      return toolResponse("submit", "submit_draft", { items: [] });
-    });
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        body = JSON.parse(await new Request(input, init).text()) as Record<
+          string,
+          unknown
+        >;
+        return toolResponse("submit", "submit_draft", { items: [] });
+      },
+    );
     const session = new AnthropicDraftingModel("fake-key", fetch).startSession(
       request,
       noSectionSearch,
@@ -188,7 +190,9 @@ describe("AnthropicDraftingModel", () => {
       "fake-key",
       vi
         .fn()
-        .mockResolvedValue(Response.json({ stop_reason: "end_turn", content: [] })),
+        .mockResolvedValue(
+          Response.json({ stop_reason: "end_turn", content: [] }),
+        ),
     ).startSession(request, noSectionSearch);
     await expect(stopped.nextStep([])).rejects.toThrow("model stopped");
 
@@ -196,7 +200,9 @@ describe("AnthropicDraftingModel", () => {
       "fake-key",
       vi
         .fn()
-        .mockResolvedValue(Response.json({ stop_reason: "tool_use", content: [] })),
+        .mockResolvedValue(
+          Response.json({ stop_reason: "tool_use", content: [] }),
+        ),
     ).startSession(request, noSectionSearch);
     await expect(missingTool.nextStep([])).rejects.toThrow("missing tool");
 
