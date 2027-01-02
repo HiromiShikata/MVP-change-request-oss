@@ -227,6 +227,24 @@ describe("document detail page", () => {
     }
   });
 
+  it("expands the body when the cited section arrives after the list", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/documents/document-a#section-sec-1",
+    );
+    const detail = resourceData.current.get("/api/documents/document-a");
+    resourceData.current.delete("/api/documents/document-a");
+
+    const view = render(<DocumentApp actor={actor} />);
+
+    resourceData.current.set("/api/documents/document-a", detail);
+    view.rerender(<DocumentApp actor={actor} />);
+    await screen.findByText("## Usage");
+
+    expect(screen.queryByText("全文を表示")).toBeNull();
+  });
+
   it("scrolls when the document list resolves before the detail", async () => {
     window.history.replaceState(
       null,

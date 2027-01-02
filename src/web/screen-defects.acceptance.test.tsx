@@ -208,10 +208,15 @@ describe("organization import and tenant settings", () => {
     }
   });
 
-  it("explains the AI model provider and monthly limit empty values", () => {
+  it("explains the AI model and monthly limit empty values without naming providers", () => {
     render(
       <TenantSettingsForm
-        settings={{ name: "テナント", aiModel: null, monthlyUsageLimit: null }}
+        settings={{
+          name: "テナント",
+          aiModel: null,
+          monthlyUsageLimit: null,
+          aiModelInUse: true,
+        }}
         pending={false}
         failure={null}
         message={null}
@@ -219,11 +224,8 @@ describe("organization import and tenant settings", () => {
       />,
     );
 
-    expect(screen.getByText(/Anthropic/).textContent).toContain("Workers AI");
-    expect(screen.getByText(/Anthropic/).textContent).toContain("空欄");
-    expect(screen.getByText(/Anthropic/).textContent).toContain(
-      "標準のモデルを使います",
-    );
+    expect(screen.getByText("空欄: 標準のモデルを使います")).toBeTruthy();
+    expect(screen.queryByText(/Anthropic|Workers AI/)).toBeNull();
     expect(screen.getByText(/上限なし/).textContent).toContain("空欄");
   });
 });

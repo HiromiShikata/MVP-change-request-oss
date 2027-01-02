@@ -112,8 +112,8 @@ describe("ChangeRequestView item action contract", () => {
     await waitFor(() =>
       expect(onItemEdit).toHaveBeenCalledWith("item-a", "変更後の内容"),
     );
-    expect(apiRequest).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(apiRequest).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toContain("保存しました");
   });
 

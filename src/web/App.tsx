@@ -15,6 +15,7 @@ import { RoleFormPage, RoleListPage } from "./role";
 import { SessionCreatePage } from "./session";
 import { navigate } from "./shared/adapter/presentation/navigation";
 import { PageHeading } from "./shared/adapter/presentation/PageHeading";
+import { PermissionDenied } from "./shared/adapter/presentation/PermissionDenied";
 import { ApiError, apiRequest } from "./shared/adapter/repository/apiClient";
 import { useLocationPath } from "./shared/adapter/repository/navigation";
 import { useResource } from "./shared/adapter/repository/useResource";
@@ -31,8 +32,43 @@ import { UserEditPage, UserInvitePage, UserListPage } from "./user";
 import { UserInvitationAcceptPage } from "./userInvitation";
 import { UserNotificationListPage } from "./userNotification";
 
-function Forbidden() {
-  return <PageHeading title="ページがありません" />;
+const permissionGatedRoutes = [
+  "/change-requests",
+  "/change-requests/new",
+  "/change-requests/*",
+  "/documents",
+  "/documents/new",
+  "/documents/*",
+  "/customers",
+  "/customers/new",
+  "/customers/*",
+  "/settings",
+  "/users",
+  "/users/invite",
+  "/users/*",
+  "/roles",
+  "/roles/new",
+  "/roles/*",
+  "/organizations",
+  "/organizations/import",
+  "/admin/tenants",
+  "/admin/tenants/new",
+];
+
+function isPermissionGatedRoute(pathname: string): boolean {
+  return permissionGatedRoutes.some((pattern) =>
+    pattern.endsWith("/*")
+      ? routeMatch(pattern, pathname) !== null
+      : pattern === pathname,
+  );
+}
+
+function NotFound({ pathname }: { pathname: string }) {
+  return isPermissionGatedRoute(pathname) ? (
+    <PermissionDenied />
+  ) : (
+    <PageHeading title="ページがありません" />
+  );
 }
 
 function AuthenticatedApp({
@@ -137,7 +173,7 @@ function AuthenticatedApp({
         return <FileImportPage actor={actor} />;
       }
     }
-    return <Forbidden />;
+    return <NotFound pathname={pathname} />;
   };
   return (
     <AppLayout

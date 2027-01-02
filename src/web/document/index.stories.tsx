@@ -32,6 +32,7 @@ export const Detail: StoryObj<typeof DocumentDetail> = {
         createdAt: "2026-12-27T00:00:00Z",
         sectionCount: 1,
         customerSystemIds: [],
+        stoppedAt: null,
         sections: [
           {
             id: "section-a",
@@ -42,6 +43,7 @@ export const Detail: StoryObj<typeof DocumentDetail> = {
       }}
       systems={[]}
       reload={async () => undefined}
+      canManage={true}
     />
   ),
 };
@@ -60,6 +62,7 @@ export const MarkdownHeadingLocation: StoryObj<typeof DocumentDetail> = {
         createdAt: "2026-12-27T00:00:00Z",
         sectionCount: 1,
         customerSystemIds: [],
+        stoppedAt: null,
         sections: [
           {
             id: "section-a",
@@ -71,6 +74,65 @@ export const MarkdownHeadingLocation: StoryObj<typeof DocumentDetail> = {
       }}
       systems={[]}
       reload={async () => undefined}
+      canManage={true}
+    />
+  ),
+};
+
+export const Stopped: StoryObj<typeof DocumentDetail> = {
+  render: () => (
+    <DocumentDetail
+      document={{
+        id: "document-b",
+        title: "Stopped specification",
+        kind: "specification",
+        sourceUrl: null,
+        ingestStatus: "succeeded",
+        ingestError: null,
+        fileName: "stopped.md",
+        createdAt: "2026-12-27T00:00:00Z",
+        sectionCount: 1,
+        customerSystemIds: [],
+        stoppedAt: "2026-12-28T00:00:00Z",
+        sections: [
+          {
+            id: "section-b",
+            location: "本文",
+            body: "Not used as drafting grounding.",
+          },
+        ],
+      }}
+      systems={[]}
+      reload={async () => undefined}
+      canManage={true}
+    />
+  ),
+};
+
+export const LongBody: StoryObj<typeof DocumentDetail> = {
+  render: () => (
+    <DocumentDetail
+      document={{
+        id: "document-c",
+        title: "Long specification",
+        kind: "specification",
+        sourceUrl: null,
+        ingestStatus: "succeeded",
+        ingestError: null,
+        fileName: "long.md",
+        createdAt: "2026-12-27T00:00:00Z",
+        sectionCount: 12,
+        customerSystemIds: [],
+        stoppedAt: null,
+        sections: Array.from({ length: 12 }, (_, index) => ({
+          id: `section-long-${index}`,
+          location: `第${index + 1}章`,
+          body: `Section ${index + 1} body.`,
+        })),
+      }}
+      systems={[]}
+      reload={async () => undefined}
+      canManage={false}
     />
   ),
 };

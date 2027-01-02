@@ -81,6 +81,8 @@ function truncate(value: string, maximumCharacters: number): string {
 }
 
 export class WorkersAiDraftingModel implements DraftingModel {
+  readonly honorsRequestModel = false;
+
   constructor(
     private readonly ai: WorkersAiBinding,
     private readonly model: string = WORKERS_AI_DRAFTING_MODEL,
