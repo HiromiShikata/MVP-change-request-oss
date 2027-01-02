@@ -15,7 +15,10 @@ import type {
   DraftingItemProposal,
   DraftingSearchResult,
 } from "./adapter-interface/draftingModel";
-import type { ChangeRequestRepository } from "./adapter-interface/repository/changeRequestRepository";
+import type {
+  ChangeRequestRepository,
+  DraftQuotaReservation,
+} from "./adapter-interface/repository/changeRequestRepository";
 import type { Dependencies } from "./dependencies";
 
 export function changeRequestRepository(
@@ -291,17 +294,24 @@ function monthStart(now: Date): string {
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
   ).toISOString();
 }
-async function checkLimit(
+async function draftQuotaReservation(
   dependencies: Dependencies,
   tenantId: string,
-): Promise<void> {
+  actorId: string,
+): Promise<DraftQuotaReservation> {
   const tenant = await dependencies.tenants.findById(tenantId);
-  if (!tenant?.monthlyUsageLimit) return;
-  const count = await repository(
-    dependencies,
-  ).changeRequestMonthlyDraftRequests(tenantId, monthStart(dependencies.now()));
-  if (count >= tenant.monthlyUsageLimit)
-    throw new DomainError("conflict", "月間の下書き作成上限に達しています");
+  const now = dependencies.now();
+  return {
+    tenantId,
+    actorId,
+    monthStart: monthStart(now),
+    limit: tenant?.monthlyUsageLimit || null,
+    occurredAt: now.toISOString(),
+    draftRequestedHistoryId: crypto.randomUUID(),
+  };
+}
+function draftQuotaExhausted(): DomainError {
+  return new DomainError("conflict", "月間の下書き作成上限に達しています");
 }
 export async function changeRequestList(
   dependencies: Dependencies,
@@ -375,7 +385,6 @@ export async function changeRequestCreate(
       tenant.tenantId,
       input.assignedUserId,
     );
-  await checkLimit(dependencies, tenant.tenantId);
   const value = {
     id: crypto.randomUUID(),
     tenantId: tenant.tenantId,
@@ -387,32 +396,28 @@ export async function changeRequestCreate(
     status: "drafting",
     createdAt: dependencies.now().toISOString(),
   } as const;
-  const result = await repository(dependencies).changeRequestCreate(value);
-  await repository(dependencies).changeRequestAddHistory(
+  const reservation = await draftQuotaReservation(
+    dependencies,
     tenant.tenantId,
-    value.id,
     actor.id,
-    "created",
   );
-  await repository(dependencies).changeRequestAddHistory(
-    tenant.tenantId,
-    value.id,
-    actor.id,
-    "draft_requested",
-  );
+  const admitted = await repository(
+    dependencies,
+  ).changeRequestCreateWithDraftQuota(value, crypto.randomUUID(), reservation);
+  if (!admitted) throw draftQuotaExhausted();
   try {
     await dependencies.draftQueue.send({
       tenantId: tenant.tenantId,
       changeRequestId: value.id,
     });
   } catch {
-    await repository(dependencies).changeRequestUpdateStatus(
+    await repository(dependencies).changeRequestReleaseDraftQuota(
       tenant.tenantId,
       value.id,
-      "draft_failed",
+      reservation.draftRequestedHistoryId,
     );
   }
-  return result;
+  return value;
 }
 export async function changeRequestGet(
   dependencies: Dependencies,
@@ -471,28 +476,25 @@ export async function changeRequestDraftRequest(
   if (request.status === "drafting") return;
   if (request.status !== "draft_failed")
     throw new DomainError("conflict", "下書きを再実行できません");
-  await checkLimit(dependencies, tenant.tenantId);
-  await repository(dependencies).changeRequestUpdateStatus(
+  const reservation = await draftQuotaReservation(
+    dependencies,
     tenant.tenantId,
-    id,
-    "drafting",
-  );
-  await repository(dependencies).changeRequestAddHistory(
-    tenant.tenantId,
-    id,
     actor.id,
-    "draft_requested",
   );
+  const admitted = await repository(
+    dependencies,
+  ).changeRequestRestartDraftWithinQuota(tenant.tenantId, id, reservation);
+  if (!admitted) throw draftQuotaExhausted();
   try {
     await dependencies.draftQueue.send({
       tenantId: tenant.tenantId,
       changeRequestId: id,
     });
   } catch {
-    await repository(dependencies).changeRequestUpdateStatus(
+    await repository(dependencies).changeRequestReleaseDraftQuota(
       tenant.tenantId,
       id,
-      "draft_failed",
+      reservation.draftRequestedHistoryId,
     );
   }
 }

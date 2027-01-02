@@ -1,6 +1,8 @@
 import type {
+  ChangeRequestRecord,
   ChangeRequestRepository,
   CustomerSystemSummary,
+  DraftQuotaReservation,
   Section,
 } from "../../../domain/usecase/adapter-interface/repository/changeRequestRepository";
 import type { DocumentCreate } from "../../../domain/usecase/adapter-interface/repository/documentRepository";
@@ -596,6 +598,114 @@ export class D1ChangeRequestRepository implements ChangeRequestRepository {
       .bind(tenantId, monthStart)
       .first<{ count: number }>();
     return row?.count ?? 0;
+  }
+  async changeRequestCreateWithDraftQuota(
+    value: ChangeRequestRecord,
+    createdHistoryId: string,
+    reservation: DraftQuotaReservation,
+  ) {
+    const [created] = await this.database.batch([
+      this.database
+        .prepare(
+          `INSERT INTO change_requests (id, tenant_id, customer_system_id, assigned_user_id, title, body, received_on, status, created_at)
+           SELECT ?,?,?,?,?,?,?,?,? WHERE ? IS NULL OR (SELECT count(*) FROM change_request_histories WHERE tenant_id=? AND action='draft_requested' AND occurred_at>=?) < ?`,
+        )
+        .bind(
+          value.id,
+          value.tenantId,
+          value.customerSystemId,
+          value.assignedUserId,
+          value.title,
+          value.body,
+          value.receivedOn,
+          value.status,
+          value.createdAt,
+          reservation.limit,
+          reservation.tenantId,
+          reservation.monthStart,
+          reservation.limit,
+        ),
+      this.database
+        .prepare(
+          `INSERT INTO change_request_histories (id, tenant_id, change_request_id, user_id, action, occurred_at)
+           SELECT ?,?,?,?,'created',? WHERE EXISTS (SELECT 1 FROM change_requests WHERE tenant_id=? AND id=?)`,
+        )
+        .bind(
+          createdHistoryId,
+          value.tenantId,
+          value.id,
+          reservation.actorId,
+          reservation.occurredAt,
+          value.tenantId,
+          value.id,
+        ),
+      this.database
+        .prepare(
+          `INSERT INTO change_request_histories (id, tenant_id, change_request_id, user_id, action, occurred_at)
+           SELECT ?,?,?,?,'draft_requested',? WHERE EXISTS (SELECT 1 FROM change_requests WHERE tenant_id=? AND id=?)`,
+        )
+        .bind(
+          reservation.draftRequestedHistoryId,
+          value.tenantId,
+          value.id,
+          reservation.actorId,
+          reservation.occurredAt,
+          value.tenantId,
+          value.id,
+        ),
+    ]);
+    return (created?.meta.changes ?? 0) > 0;
+  }
+  async changeRequestRestartDraftWithinQuota(
+    tenantId: string,
+    id: string,
+    reservation: DraftQuotaReservation,
+  ) {
+    const [reserved] = await this.database.batch([
+      this.database
+        .prepare(
+          `INSERT INTO change_request_histories (id, tenant_id, change_request_id, user_id, action, occurred_at)
+           SELECT ?,?,?,?,'draft_requested',? WHERE EXISTS (SELECT 1 FROM change_requests WHERE tenant_id=? AND id=? AND status='draft_failed')
+           AND (? IS NULL OR (SELECT count(*) FROM change_request_histories WHERE tenant_id=? AND action='draft_requested' AND occurred_at>=?) < ?)`,
+        )
+        .bind(
+          reservation.draftRequestedHistoryId,
+          tenantId,
+          id,
+          reservation.actorId,
+          reservation.occurredAt,
+          tenantId,
+          id,
+          reservation.limit,
+          reservation.tenantId,
+          reservation.monthStart,
+          reservation.limit,
+        ),
+      this.database
+        .prepare(
+          `UPDATE change_requests SET status='drafting' WHERE tenant_id=? AND id=? AND status='draft_failed' AND EXISTS (SELECT 1 FROM change_request_histories WHERE tenant_id=? AND id=?)`,
+        )
+        .bind(tenantId, id, tenantId, reservation.draftRequestedHistoryId),
+    ]);
+    return (reserved?.meta.changes ?? 0) > 0;
+  }
+  async changeRequestReleaseDraftQuota(
+    tenantId: string,
+    id: string,
+    draftRequestedHistoryId: string,
+  ) {
+    await this.database.batch([
+      this.database
+        .prepare(
+          "DELETE FROM change_request_histories WHERE tenant_id=? AND id=? AND action='draft_requested'",
+        )
+        .bind(tenantId, draftRequestedHistoryId),
+      this.database
+        .prepare(
+          "UPDATE change_requests SET status='draft_failed' WHERE tenant_id=? AND id=?",
+        )
+        .bind(tenantId, id),
+    ]);
   }
   async changeRequestCustomerSystem(tenantId: string, id: string) {
     const row = await this.database

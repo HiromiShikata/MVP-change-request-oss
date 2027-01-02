@@ -16,6 +16,7 @@ import {
   userEmailIsValid,
   userEmailNormalize,
 } from "../entity/user";
+import type { CustomerPermissionScope } from "./adapter-interface/repository/customerSystemRepository";
 import type { UserUpdate } from "./adapter-interface/repository/userRepository";
 import type { Dependencies } from "./dependencies";
 import {
@@ -80,6 +81,53 @@ async function userOrganizationsValidate(
   const known = await dependencies.organizations.list(tenantId);
   if (organizationIds.some((id) => !known.some((item) => item.id === id))) {
     throw new DomainError("not_found", "組織が見つかりません");
+  }
+}
+
+const USER_GRANT_CUSTOMER_SCOPES: CustomerPermissionScope[] = [
+  "customer_management",
+  "document_management",
+  "change_request_intake",
+  "user_role_management",
+];
+
+async function userRequireGrantableCustomers(
+  dependencies: Dependencies,
+  actor: TenantActor,
+  added: Role[],
+): Promise<void> {
+  if (actor.isOwner) {
+    return;
+  }
+  for (const role of added) {
+    if (role.customerIds.length === 0) {
+      const unrestricted = await dependencies.customerSystems.unrestricted(
+        actor.tenantId,
+        actor.id,
+        USER_GRANT_CUSTOMER_SCOPES,
+      );
+      if (!unrestricted) {
+        throw new DomainError(
+          "forbidden",
+          "自分が範囲外の顧客を持つロールは割り当てできません",
+        );
+      }
+      continue;
+    }
+    for (const customerId of role.customerIds) {
+      const allowed = await dependencies.customerSystems.customerAllowed(
+        actor.tenantId,
+        actor.id,
+        customerId,
+        USER_GRANT_CUSTOMER_SCOPES,
+      );
+      if (!allowed) {
+        throw new DomainError(
+          "forbidden",
+          "自分が範囲外の顧客を持つロールは割り当てできません",
+        );
+      }
+    }
   }
 }
 
@@ -173,6 +221,7 @@ export async function userInvite(
     input.organizationIds,
   );
   userRequireGrantable(manager, roles);
+  await userRequireGrantableCustomers(dependencies, manager, roles);
   await userRequireOrganizationsWithinView(
     dependencies,
     manager,
@@ -294,6 +343,7 @@ export async function userUpdate(
     (role) => !currentRoles.some((current) => current.id === role.id),
   );
   userRequireGrantable(manager, added);
+  await userRequireGrantableCustomers(dependencies, manager, added);
   const wasOwner = currentRoles.some((role) => role.name === OWNER_ROLE_NAME);
   const staysOwner = roles.some((role) => role.name === OWNER_ROLE_NAME);
   if (!manager.isOwner && wasOwner) {

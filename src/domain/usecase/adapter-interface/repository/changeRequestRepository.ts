@@ -68,6 +68,14 @@ export type ChangeRequestRecord = {
   status: string;
   createdAt: string;
 };
+export type DraftQuotaReservation = {
+  tenantId: string;
+  actorId: string;
+  monthStart: string;
+  limit: number | null;
+  occurredAt: string;
+  draftRequestedHistoryId: string;
+};
 export type SearchSectionsQuery = {
   tenantId: string;
   customerSystemId: string | null;
@@ -183,6 +191,21 @@ export interface ChangeRequestRepository {
     tenantId: string,
     monthStart: string,
   ): Promise<number>;
+  changeRequestCreateWithDraftQuota(
+    value: ChangeRequestRecord,
+    createdHistoryId: string,
+    reservation: DraftQuotaReservation,
+  ): Promise<boolean>;
+  changeRequestRestartDraftWithinQuota(
+    tenantId: string,
+    id: string,
+    reservation: DraftQuotaReservation,
+  ): Promise<boolean>;
+  changeRequestReleaseDraftQuota(
+    tenantId: string,
+    id: string,
+    draftRequestedHistoryId: string,
+  ): Promise<void>;
   changeRequestCustomerSystem(
     tenantId: string,
     id: string,
