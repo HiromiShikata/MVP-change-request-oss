@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-
-import { checkedDraft, checkSchema } from "./draftingCheck";
+import { checkedDraft, checkSchema, isWrittenName } from "./draftingCheck";
 
 const items = ["first", "second"];
 
@@ -111,4 +110,28 @@ describe("checkSchema", () => {
     });
     expect(checkSchema.properties).not.toHaveProperty("contradicting");
   });
+});
+
+describe("isWrittenName", () => {
+  const request =
+    "受注一覧で選んだ受注ではなく、別の受注が削除されることがあります。一括削除の処理に値が送られると発生します。";
+  const record =
+    "この改修では、一括削除のボタンだけでなく、処理ルート、確認モーダル、関連する JavaScript も取り除き、直接リクエストした場合も利用できないようにしています。";
+
+  it.each([
+    "受注一覧画面",
+    "一括削除ボタン",
+    "関連 JavaScript",
+    "削除処理のルート",
+    "確認モーダル",
+  ])("finds a reworded name in the request or documents: %s", (name) => {
+    expect(isWrittenName(name, [request, record])).toBe(true);
+  });
+
+  it.each(["TaxCalculator", "サービスクラス（例: TaxCalculator）", "請求書"])(
+    "does not find a name written nowhere: %s",
+    (name) => {
+      expect(isWrittenName(name, [request, record])).toBe(false);
+    },
+  );
 });

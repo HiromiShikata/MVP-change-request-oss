@@ -469,6 +469,73 @@ describe("WorkersAiDraftingModel", () => {
     });
   });
 
+  it("keeps an affected scope whose names the documents word differently and drops an unwritten name", async () => {
+    const section = {
+      id: "bulk-delete-record",
+      documentTitle: "Change record",
+      documentKind: "change_record" as const,
+      location: "1",
+      body: "この改修では、一括削除のボタンだけでなく、処理ルート、確認モーダル、関連する JavaScript も取り除き、直接リクエストした場合も利用できないようにしています。",
+    };
+    const written =
+      "受注一覧画面の一括削除ボタン、関連 JavaScript、削除処理のルートと確認モーダルを変更もしくは除去する。";
+    const unwritten =
+      "税額計算ロジックを実装しているサービスクラス（例: TaxCalculator）およびその呼び出し元である受注作成・更新フロー。";
+    const answer = (entry: number, unwrittenTargets: string[]) => ({
+      entry,
+      addedMethod: "",
+      section: -1,
+      quote: "",
+      unwrittenTargets,
+    });
+    const conflict = (entry: number) => ({
+      entry,
+      required: "the deletion is safe",
+      entrySays: "the deletion is safe",
+      conflict: false,
+    });
+    const { ai } = fixedAi([
+      JSON.stringify({ action: "search", queries: ["bulk delete"] }),
+      JSON.stringify({
+        action: "submit",
+        affected_scope: [written, unwritten].map((content) => ({
+          content,
+          sectionIds: [],
+          effortDays: null,
+        })),
+      }),
+      JSON.stringify({
+        required: [
+          { sentence: checkedSentence, state: "the deletion is safe" },
+        ],
+        entries: [
+          answer(0, [
+            "受注一覧画面",
+            "一括削除ボタン",
+            "関連 JavaScript",
+            "削除処理のルート",
+            "確認モーダル",
+          ]),
+          answer(1, ["TaxCalculator"]),
+        ],
+      }),
+      JSON.stringify({ entries: [conflict(0), conflict(1)] }),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      { ...request, body: `受注一覧から対象を選びます。${checkedSentence}` },
+      noSectionSearch,
+    );
+
+    await session.nextStep([]);
+    const result = await session.nextStep([
+      { callId: "search-1-0", sections: [section] },
+    ]);
+    expect(
+      result.kind === "submit" && result.items.map(({ content }) => content),
+    ).toEqual([written]);
+  });
+
   it("submits multiple separately categorized request sentences", async () => {
     const { ai } = scriptedAi([
       JSON.stringify({

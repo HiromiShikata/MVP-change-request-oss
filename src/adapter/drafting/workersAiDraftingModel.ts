@@ -18,6 +18,7 @@ import {
   conflictCheckSchema,
   GROUNDING_CHECK_SYSTEM_PROMPT,
   groundingSchema,
+  isWrittenName,
   MalformedDraftReplyError,
   METHOD_CHECK_SYSTEM_PROMPT,
   methodCheckSchema,
@@ -647,10 +648,12 @@ export class WorkersAiDraftingModel implements DraftingModel {
                 (target) =>
                   target !== "" &&
                   item.content.includes(target) &&
-                  !initialRequest.includes(target) &&
-                  ![...knownSections.values()].some(({ section }) =>
-                    section.body.includes(target),
-                  ),
+                  !isWrittenName(target, [
+                    initialRequest,
+                    ...[...knownSections.values()].map(
+                      ({ section }) => section.body,
+                    ),
+                  ]),
               );
             const reason =
               methodReason ??

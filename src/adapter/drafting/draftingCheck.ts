@@ -41,6 +41,35 @@ export function validSupported(
   );
 }
 
+const NAME_WORDS =
+  /[A-Za-z][A-Za-z0-9_]*|[\p{Script=Han}々]+|[\p{Script=Katakana}ー]+/gu;
+const GENERIC_NAME_WORDS = /画面|処理|機能|関連|帳票|データ/gu;
+
+function coveredBy(word: string, sentence: string): boolean {
+  if (/^[^\p{Script=Han}々]/u.test(word))
+    return sentence.toLowerCase().includes(word.toLowerCase());
+  const reachable = [true];
+  for (let end = 2; end <= word.length; end += 1)
+    for (let start = 0; start <= end - 2; start += 1)
+      if (reachable[start] && sentence.includes(word.slice(start, end)))
+        reachable[end] = true;
+  return reachable[word.length] === true;
+}
+
+export function isWrittenName(name: string, texts: string[]): boolean {
+  if (texts.some((text) => text.includes(name))) return true;
+  const words = (name.match(NAME_WORDS) ?? [])
+    .flatMap((run) => run.split(GENERIC_NAME_WORDS))
+    .filter((word) => word.length >= 2);
+  const sentences = texts.flatMap((text) => text.split(/[。\n]/));
+  return (
+    words.length > 0 &&
+    words.every((word) =>
+      sentences.some((sentence) => coveredBy(word, sentence)),
+    )
+  );
+}
+
 export function methodSectionAt<T>(
   sections: T[],
   section: number,

@@ -20,6 +20,7 @@ import {
   checkedDraft,
   checkSchema,
   citationCheckPayload,
+  isWrittenName,
   MalformedDraftReplyError,
 } from "./draftingCheck";
 import { categories, proposal, record, string } from "./draftingProposal";
@@ -299,10 +300,10 @@ export class AnthropicDraftingModel implements DraftingModel {
                 (target) =>
                   target !== "" &&
                   selected.items[verdict.entry]?.content.includes(target) &&
-                  !requestText.includes(target) &&
-                  ![...sectionBodies.values()].some((body) =>
-                    body.includes(target),
-                  ),
+                  !isWrittenName(target, [
+                    requestText,
+                    ...sectionBodies.values(),
+                  ]),
               )
             )
               unwritten.add(verdict.entry);
