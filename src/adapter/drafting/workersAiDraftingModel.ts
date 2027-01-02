@@ -683,7 +683,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
           );
           const supported = new Map<number, string>();
           const addSupported = (
-            entries: { pair: number; claim: string; quote: string }[],
+            entries: { pair: number; claim?: string; quote: string }[],
             checkedPairs: { pair: number }[],
           ) => {
             for (const { pair, claim, quote } of entries) {
@@ -692,6 +692,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               if (
                 checkedPairs.some((checked) => checked.pair === pair) &&
                 section &&
+                claim !== undefined &&
                 claim.trim() !== "" &&
                 items[citation.itemIndex]?.content.includes(claim) &&
                 isCitableQuote(section.section.body, quote)

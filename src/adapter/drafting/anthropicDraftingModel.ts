@@ -236,7 +236,9 @@ export class AnthropicDraftingModel implements DraftingModel {
             selected.items,
             sectionBodies,
           );
-          let check: ReturnType<typeof checkedDraft> | undefined;
+          let check:
+            | ReturnType<typeof checkedDraft<(typeof selected.items)[number]>>
+            | undefined;
           for (let attempt = 0; attempt < 2; attempt += 1) {
             const checkResponse = await this.client.messages.create({
               model: request.model,
@@ -280,6 +282,7 @@ export class AnthropicDraftingModel implements DraftingModel {
             const body = citation && sectionBodies.get(citation.sectionId);
             if (
               body !== undefined &&
+              claim !== undefined &&
               claim.trim() !== "" &&
               selected.items[citation.itemIndex]?.content.includes(claim) &&
               isCitableQuote(body, quote)
@@ -295,7 +298,7 @@ export class AnthropicDraftingModel implements DraftingModel {
               verdict.unwrittenTargets.some(
                 (target) =>
                   target !== "" &&
-                  selected.items[verdict.entry].content.includes(target) &&
+                  selected.items[verdict.entry]?.content.includes(target) &&
                   !requestText.includes(target) &&
                   ![...sectionBodies.values()].some((body) =>
                     body.includes(target),

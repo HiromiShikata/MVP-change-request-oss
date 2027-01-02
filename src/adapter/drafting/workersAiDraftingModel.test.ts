@@ -2325,7 +2325,7 @@ describe("WorkersAiDraftingModel", () => {
   });
 
   it("uses a short section after a long section for the method check", async () => {
-    const longBody = "L".repeat(6001);
+    const longBody = "L".repeat(18001);
     const shortBody = "The invoice address is selected from the dropdown.";
     const section = {
       id: "short-section",

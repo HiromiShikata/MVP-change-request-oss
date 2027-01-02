@@ -587,7 +587,9 @@ describe("Anthropic citation support check", () => {
   ])(
     "validates the check quote against the section: $kept",
     async ({ quote, kept }) => {
-      const { result } = await checkCitation([{ pair: 0, quote }]);
+      const { result } = await checkCitation([
+        { pair: 0, claim: "existing authentication method", quote },
+      ]);
       expect(result).toMatchObject({
         kind: "submit",
         items: [

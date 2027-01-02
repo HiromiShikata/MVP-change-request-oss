@@ -27,7 +27,7 @@ export const supportedSchema = {
 
 export function validSupported(
   value: unknown,
-): value is { pair: number; claim: string; quote: string }[] {
+): value is { pair: number; claim?: string; quote: string }[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -35,7 +35,7 @@ export function validSupported(
         typeof entry === "object" &&
         entry !== null &&
         Number.isInteger(entry.pair) &&
-        typeof entry.claim === "string" &&
+        (entry.claim === undefined || typeof entry.claim === "string") &&
         typeof entry.quote === "string",
     )
   );
@@ -103,7 +103,7 @@ export function checkedDraft<T>(
         (verdict.unwrittenTargets !== undefined &&
           (!Array.isArray(verdict.unwrittenTargets) ||
             verdict.unwrittenTargets.some(
-              (target) => typeof target !== "string",
+              (target: unknown) => typeof target !== "string",
             ))),
     )
   )
@@ -124,7 +124,12 @@ export function checkedDraft<T>(
     throw new Error(`${provider} drafted no item consistent with the request`);
   return {
     supported: reply.supported,
-    verdicts,
+    verdicts: verdicts as {
+      entry: number;
+      conflictingClause: string;
+      contradicting: boolean;
+      unwrittenTargets?: string[];
+    }[],
     select: (checkedItems: T[]) =>
       checkedItems.filter((_, entry) => !contradicting.has(entry)),
   };
@@ -132,7 +137,7 @@ export function checkedDraft<T>(
 
 export function citationCheckPayload(
   request: string,
-  items: { content: string; sectionIds: string[] }[],
+  items: { category: string; content: string; sectionIds: string[] }[],
   sectionBodies: Map<string, string>,
 ) {
   const pairs = items.flatMap((item, itemIndex) =>
@@ -325,7 +330,9 @@ export function checkedMethods(
     if (
       record.unwrittenTargets !== undefined &&
       (!Array.isArray(record.unwrittenTargets) ||
-        record.unwrittenTargets.some((target) => typeof target !== "string"))
+        record.unwrittenTargets.some(
+          (target: unknown) => typeof target !== "string",
+        ))
     )
       throw new Error("invalid draft check");
     addedMethods[record.entry as number] = record.addedMethod;
