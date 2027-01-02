@@ -23,6 +23,8 @@ function toolBlock(
   return block.type === "tool_use";
 }
 export class AnthropicDraftingModel implements DraftingModel {
+  readonly honorsRequestModel = true;
+
   private readonly client: Anthropic;
   constructor(apiKey: string, fetch?: typeof globalThis.fetch) {
     this.client = new Anthropic({

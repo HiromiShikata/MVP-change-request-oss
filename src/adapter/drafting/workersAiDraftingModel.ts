@@ -148,6 +148,8 @@ export type DraftingDrop = {
 export type DraftingTrace = (drop: DraftingDrop) => void;
 
 export class WorkersAiDraftingModel implements DraftingModel {
+  readonly honorsRequestModel = false;
+
   constructor(
     private readonly ai: WorkersAiBinding,
     private readonly model: string = WORKERS_AI_DRAFTING_MODEL,

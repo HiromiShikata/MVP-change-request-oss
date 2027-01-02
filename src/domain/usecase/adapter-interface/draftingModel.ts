@@ -35,6 +35,8 @@ export interface DraftingSession {
   nextStep(results: DraftingSearchResult[]): Promise<DraftingStep>;
 }
 export interface DraftingModel {
+  /** True when startSession uses DraftingRequest.model; false when it ignores it. */
+  readonly honorsRequestModel?: boolean;
   startSession(
     request: DraftingRequest,
     sectionSearch: DraftingSectionSearch,

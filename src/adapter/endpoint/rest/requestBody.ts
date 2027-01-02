@@ -19,6 +19,11 @@ export function requestBodyString(body: RequestBody, key: string): string {
   return typeof value === "string" ? value : invalid();
 }
 
+export function requestBodyBoolean(body: RequestBody, key: string): boolean {
+  const value = body[key];
+  return typeof value === "boolean" ? value : invalid();
+}
+
 export function requestBodyStringList(
   body: RequestBody,
   key: string,

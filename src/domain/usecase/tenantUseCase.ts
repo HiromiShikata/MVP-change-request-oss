@@ -105,12 +105,17 @@ async function tenantSettingsOf(
   };
 }
 
+export type TenantSettingsView = TenantSettings & { aiModelInUse: boolean };
+
 export async function tenantSettingsGet(
   dependencies: Dependencies,
   actor: Actor,
-): Promise<TenantSettings> {
+): Promise<TenantSettingsView> {
   const manager = actorRequirePermission(actor, "tenant_settings");
-  return tenantSettingsOf(dependencies, manager.tenantId);
+  return {
+    ...(await tenantSettingsOf(dependencies, manager.tenantId)),
+    aiModelInUse: dependencies.draftingModel.honorsRequestModel === true,
+  };
 }
 
 export async function tenantSettingsUpdate(

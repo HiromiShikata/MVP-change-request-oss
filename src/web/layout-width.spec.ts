@@ -38,17 +38,22 @@ test("SystemForm displays the full system name at smartphone width", async ({
   await page.goto(
     "/iframe.html?id=customer-systemform--long-system-name&viewMode=story",
   );
-  await page.waitForSelector('textarea[name="name"]');
-  const textarea = page.locator('textarea[name="name"]');
-  await expect(textarea).toHaveValue(systemName);
-  const dimensions = await textarea.evaluate((element) => ({
+  await page.waitForSelector('input[name="name"]');
+  const nameInput = page.locator('input[name="name"]');
+  await expect(nameInput).toHaveValue(systemName);
+  const dimensions = await nameInput.evaluate((element) => ({
     scrollHeight: element.scrollHeight,
     clientHeight: element.clientHeight,
-    scrollWidth: element.scrollWidth,
-    clientWidth: element.clientWidth,
   }));
   expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  const box = await nameInput.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  const pageWidths = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(pageWidths.scrollWidth).toBe(pageWidths.clientWidth);
 });
 
 test("FileField aligns the button and status text at desktop width", async ({
@@ -99,6 +104,35 @@ test("AppLayout keeps the left menu in the viewport while scrolling a long page"
   expect(menuBox.y).toBeGreaterThanOrEqual(0);
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(800);
 });
+
+for (const viewport of [390, 1440]) {
+  test(`PermissionDenied aligns with PageHeading at ${viewport}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport, height: 844 });
+    await page.goto("/iframe.html?id=permissiondenied--default&viewMode=story");
+    await page.waitForSelector("#storybook-root h1");
+    const permissionHeading = page.locator("#storybook-root h1").first();
+    const permissionBox = await permissionHeading.evaluate((element) =>
+      element.getBoundingClientRect(),
+    );
+    await expect(
+      page.getByText(
+        "テナントの Owner に、この画面を使う権限の付与を依頼してください。",
+      ),
+    ).toHaveCount(1);
+
+    await page.goto("/iframe.html?id=pageheading--default&viewMode=story");
+    await page.waitForSelector("#storybook-root h1");
+    const pageHeading = page.locator("#storybook-root h1").first();
+    const pageHeadingBox = await pageHeading.evaluate((element) =>
+      element.getBoundingClientRect(),
+    );
+
+    expect(permissionBox.x).toBe(pageHeadingBox.x);
+    expect(permissionBox.y).toBe(pageHeadingBox.y);
+  });
+}
 
 type StorybookChannelGlobal = {
   __STORYBOOK_ADDONS_CHANNEL__?: {

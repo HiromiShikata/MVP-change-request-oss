@@ -8,10 +8,14 @@ import {
 } from "../../../shared/adapter/presentation/formValues";
 import type { FormFailure } from "../../../shared/domain/types";
 
-export type TenantSettingsValues = {
+export type TenantSettingsInput = {
   name: string;
   aiModel: string | null;
   monthlyUsageLimit: number | null;
+};
+
+export type TenantSettingsValues = TenantSettingsInput & {
+  aiModelInUse: boolean;
 };
 
 export function TenantSettingsForm({
@@ -25,7 +29,7 @@ export function TenantSettingsForm({
   pending: boolean;
   failure: FormFailure | null;
   message: string | null;
-  onSubmit: (input: TenantSettingsValues) => void;
+  onSubmit: (input: TenantSettingsInput) => void;
 }) {
   return (
     <form
@@ -34,7 +38,9 @@ export function TenantSettingsForm({
         const limit = formText(data, "monthlyUsageLimit");
         onSubmit({
           name: formText(data, "name"),
-          aiModel: formText(data, "aiModel") || null,
+          aiModel: settings.aiModelInUse
+            ? formText(data, "aiModel") || null
+            : settings.aiModel,
           monthlyUsageLimit: limit === "" ? null : Number(limit),
         });
       })}
@@ -45,18 +51,20 @@ export function TenantSettingsForm({
         defaultValue={settings.name}
         maxLength={200}
       />
-      <FormField
-        label="AI モデル"
-        name="aiModel"
-        defaultValue={settings.aiModel ?? ""}
-        required={false}
-        maxLength={200}
-      />
-      <p className="text-sm text-muted-foreground">
-        標準の設定（Workers AI）: この欄は使わず、標準のモデルを使います
-        <br />
-        Anthropic の設定で空欄: 標準のモデルを使います
-      </p>
+      {settings.aiModelInUse ? (
+        <>
+          <FormField
+            label="AI モデル"
+            name="aiModel"
+            defaultValue={settings.aiModel ?? ""}
+            required={false}
+            maxLength={200}
+          />
+          <p className="text-sm text-muted-foreground">
+            空欄: 標準のモデルを使います
+          </p>
+        </>
+      ) : null}
       <FormField
         label="月間の利用上限（回）"
         name="monthlyUsageLimit"

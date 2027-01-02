@@ -11,6 +11,7 @@ import { FormStatus } from "../shared/adapter/presentation/FormStatus";
 import { formSubmitHandler } from "../shared/adapter/presentation/formValues";
 import { MarkdownText } from "../shared/adapter/presentation/MarkdownText";
 import { PageHeading } from "../shared/adapter/presentation/PageHeading";
+import { PermissionDenied } from "../shared/adapter/presentation/PermissionDenied";
 import { sectionLocationText } from "../shared/adapter/presentation/sectionLocationText";
 import { apiRequest } from "../shared/adapter/repository/apiClient";
 import { useMutation } from "../shared/adapter/repository/useMutation";
@@ -36,6 +37,7 @@ type Document = {
   createdAt: string;
   sectionCount: number;
   customerSystemIds: string[];
+  stoppedAt: string | null;
   sections?: { id: string; location: string; body: string }[];
 };
 type SystemsResponse = { items: System[] };
@@ -134,10 +136,12 @@ export function DocumentDetail({
   document,
   systems,
   reload,
+  canManage,
 }: {
   document: Document;
   systems: System[];
   reload: () => Promise<void>;
+  canManage: boolean;
 }) {
   const mutation = useMutation(async (ids: string[]) => {
     await apiRequest("PUT", `/api/documents/${document.id}/customer-systems`, {
@@ -146,7 +150,20 @@ export function DocumentDetail({
     await reload();
     return "関連付けを保存しました";
   });
+  const stopMutation = useMutation(async (stopped: boolean) => {
+    await apiRequest("PUT", `/api/documents/${document.id}/stopped`, {
+      stopped,
+    });
+    await reload();
+    return stopped ? "使用を停止しました" : "使用を再開しました";
+  });
   const [selected, setSelected] = useState(document.customerSystemIds);
+  const sections = document.sections ?? [];
+  const citedSectionIsShown = sections.some(
+    (section) => `section-${section.id}` === window.location.hash.slice(1),
+  );
+  const [showAll, setShowAll] = useState(false);
+  const bodyIsExpanded = showAll || citedSectionIsShown;
   return (
     <section className="grid min-w-0 gap-5">
       <div className="grid min-w-0 gap-2">
@@ -158,6 +175,27 @@ export function DocumentDetail({
           <a className="break-all underline" href={document.sourceUrl}>
             出典
           </a>
+        ) : null}
+        {document.stoppedAt ? (
+          <p className="text-sm font-medium">停止中</p>
+        ) : null}
+        {canManage ? (
+          <div className="grid min-w-0 gap-2">
+            <button
+              type="button"
+              className="w-fit rounded-md border border-border px-3 py-2 text-sm"
+              disabled={stopMutation.pending}
+              onClick={() =>
+                void stopMutation.submit(document.stoppedAt === null)
+              }
+            >
+              {document.stoppedAt ? "使用を再開" : "使用を停止"}
+            </button>
+            <FormStatus
+              failure={stopMutation.failure}
+              message={stopMutation.message}
+            />
+          </div>
         ) : null}
       </div>
       <div className="grid min-w-0 gap-2">
@@ -197,19 +235,38 @@ export function DocumentDetail({
         {document.ingestStatus === "failed" ? (
           <p role="alert">{document.ingestError}</p>
         ) : (
-          document.sections?.map((section) => (
-            <article
-              key={section.id}
-              id={`section-${section.id}`}
-              className="min-w-0 rounded-md border border-border p-3"
-            >
-              <h4 className="font-medium">
-                {sectionLocationText(section.location)}
-              </h4>
-              <MarkdownText source={section.body} />
-            </article>
-          ))
+          <div
+            className={
+              bodyIsExpanded
+                ? "grid min-w-0 gap-3"
+                : "grid min-w-0 gap-3 max-h-dvh overflow-hidden"
+            }
+          >
+            {sections.map((section) => (
+              <article
+                key={section.id}
+                id={`section-${section.id}`}
+                className="min-w-0 rounded-md border border-border p-3"
+              >
+                <h4 className="font-medium">
+                  {sectionLocationText(section.location)}
+                </h4>
+                <MarkdownText source={section.body} />
+              </article>
+            ))}
+          </div>
         )}
+        {document.ingestStatus === "succeeded" &&
+        !bodyIsExpanded &&
+        sections.length > 0 ? (
+          <button
+            type="button"
+            className="w-fit rounded-md border border-border px-3 py-2 text-sm"
+            onClick={() => setShowAll(true)}
+          >
+            全文を表示
+          </button>
+        ) : null}
       </div>
     </section>
   );
@@ -240,7 +297,7 @@ export function App({ actor }: { actor: Actor }) {
     actor.isSuperAdmin ||
     (isNew && !actorCanAccess(actor, "document_management"))
   )
-    return <p className="p-8">権限がありません</p>;
+    return <PermissionDenied />;
   return (
     <>
       <PageHeading title={isNew ? "資料の追加" : id ? "資料の詳細" : "資料"}>
@@ -276,7 +333,11 @@ export function App({ actor }: { actor: Actor }) {
           <DocumentDetail
             document={detail.data ?? document}
             systems={systems.data?.items ?? []}
-            reload={documents.reload}
+            reload={async () => {
+              await documents.reload();
+              await detail.reload();
+            }}
+            canManage={actorCanAccess(actor, "document_management")}
           />
         ) : (
           <p>資料が見つかりません</p>
@@ -292,6 +353,9 @@ export function App({ actor }: { actor: Actor }) {
                 {item.title}
               </AppLink>
               <span className="ml-3 text-sm">{kindLabels[item.kind]}</span>
+              {item.stoppedAt ? (
+                <span className="ml-3 text-sm font-medium">停止中</span>
+              ) : null}
               <p className="mt-1 break-all text-sm text-muted-foreground">
                 {item.fileName}
               </p>

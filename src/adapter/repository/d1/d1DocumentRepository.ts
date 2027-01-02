@@ -14,6 +14,7 @@ type DocumentRow = {
   ingest_error: string | null;
   file_name: string;
   created_at: string;
+  stoppedAt: string | null;
   sectionCount: number;
 };
 export class D1DocumentRepository implements DocumentRepository {
@@ -22,7 +23,7 @@ export class D1DocumentRepository implements DocumentRepository {
     return `((NOT EXISTS (SELECT 1 FROM document_customer_systems x WHERE x.document_id=d.id) AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND r.fixed=1) OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))) OR EXISTS (SELECT 1 FROM document_customer_systems x JOIN customer_systems s ON s.id=x.customer_system_id WHERE x.document_id=d.id AND d.tenant_id=s.tenant_id AND (EXISTS (SELECT 1 FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND r.fixed=1) OR EXISTS (SELECT 1 FROM role_customers rc JOIN user_roles ur ON ur.role_id=rc.role_id JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND rc.customer_id=s.customer_id) OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN role_permission_scopes rp ON rp.role_id=r.id WHERE ur.user_id=? AND r.tenant_id=? AND rp.permission_code='document_management' AND NOT EXISTS (SELECT 1 FROM role_customers rc WHERE rc.role_id=r.id)))))`;
   }
   private async visibleRows(tenantId: string, actorId: string) {
-    const sql = `SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at,(SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d WHERE d.tenant_id=? AND ${this.visibility(tenantId, actorId)} ORDER BY d.created_at DESC`;
+    const sql = `SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at,ds.stopped_at stoppedAt,(SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d LEFT JOIN document_stops ds ON ds.document_id=d.id WHERE d.tenant_id=? AND ${this.visibility(tenantId, actorId)} ORDER BY d.created_at DESC`;
     const args = [
       tenantId,
       actorId,
@@ -61,6 +62,7 @@ export class D1DocumentRepository implements DocumentRepository {
       createdAt: row.created_at,
       sectionCount: row.sectionCount,
       customerSystemIds: ids.results.map((value) => value.id),
+      stoppedAt: row.stoppedAt,
     };
   }
   async list(tenantId: string, actorId: string) {
@@ -73,7 +75,7 @@ export class D1DocumentRepository implements DocumentRepository {
   async findByHash(tenantId: string, sha256: string) {
     const row = await this.database
       .prepare(
-        "SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at,(SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d WHERE d.tenant_id=? AND d.sha256=?",
+        "SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at,ds.stopped_at stoppedAt,(SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d LEFT JOIN document_stops ds ON ds.document_id=d.id WHERE d.tenant_id=? AND d.sha256=?",
       )
       .bind(tenantId, sha256)
       .first<DocumentRow>();
@@ -155,11 +157,30 @@ export class D1DocumentRepository implements DocumentRepository {
         .run();
     const row = await this.database
       .prepare(
-        "SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at, (SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d WHERE d.id=? AND d.tenant_id=?",
+        "SELECT d.id,d.title,d.kind,d.source_url,d.ingest_status,d.ingest_error,d.file_name,d.created_at,ds.stopped_at stoppedAt, (SELECT count(*) FROM document_sections s WHERE s.document_id=d.id) sectionCount FROM documents d LEFT JOIN document_stops ds ON ds.document_id=d.id WHERE d.id=? AND d.tenant_id=?",
       )
       .bind(value.id, value.tenantId)
       .first<DocumentRow>();
     return this.detail(row as DocumentRow);
+  }
+  async setStopped(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    stopped: boolean,
+    at: string,
+  ) {
+    const current = await this.get(tenantId, actorId, id);
+    if (!current) return null;
+    await this.database
+      .prepare(
+        stopped
+          ? "INSERT OR IGNORE INTO document_stops(document_id,stopped_at) SELECT id,? FROM documents WHERE id=? AND tenant_id=?"
+          : "DELETE FROM document_stops WHERE document_id=? AND document_id IN (SELECT id FROM documents WHERE id=? AND tenant_id=?)",
+      )
+      .bind(...(stopped ? [at, id, tenantId] : [id, id, tenantId]))
+      .run();
+    return this.get(tenantId, actorId, id);
   }
   async relink(
     tenantId: string,
