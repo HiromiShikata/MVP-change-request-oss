@@ -189,7 +189,8 @@ function checkReplyOf(
   const system = messages[0]?.content;
   const payload = JSON.parse(messages[1]?.content ?? "") as {
     request?: string;
-    entries: { entry: number }[];
+    entries: { entry: number; content: string }[];
+    citations: { pair: number; entry: number; section: number }[];
   };
   if (system === METHOD_CHECK_SYSTEM_PROMPT)
     return {
@@ -207,7 +208,19 @@ function checkReplyOf(
         conflict: false,
       })),
     };
-  return { supported };
+  const entries = new Map(
+    payload.entries.map(({ entry, content }) => [entry, content]),
+  );
+  const citedEntries = new Map(
+    payload.citations.map(({ pair, entry }) => [pair, entries.get(entry)]),
+  );
+  return {
+    supported: supported.map(({ pair, quote }) => ({
+      pair,
+      claim: citedEntries.get(pair),
+      quote,
+    })),
+  };
 }
 
 describe("change request draft use case", { timeout: 60000 }, () => {
