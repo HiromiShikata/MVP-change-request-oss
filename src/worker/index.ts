@@ -1,4 +1,5 @@
 import { AnthropicDraftingModel } from "../adapter/drafting/anthropicDraftingModel";
+import { UnconfiguredDraftingModel } from "../adapter/drafting/unconfiguredDraftingModel";
 import {
   WORKERS_AI_DRAFTING_MODEL,
   type WorkersAiBinding,
@@ -65,13 +66,15 @@ const unboundAi: WorkersAiBinding = {
 };
 
 export function draftingModelOf(env: Env): DraftingModel {
-  if (env.DRAFTING_PROVIDER === "anthropic" && env.ANTHROPIC_API_KEY) {
-    return new AnthropicDraftingModel(env.ANTHROPIC_API_KEY);
+  if (env.DRAFTING_PROVIDER === "workers-ai") {
+    return new WorkersAiDraftingModel(
+      env.AI ?? unboundAi,
+      env.WORKERS_AI_DRAFTING_MODEL ?? WORKERS_AI_DRAFTING_MODEL,
+    );
   }
-  return new WorkersAiDraftingModel(
-    env.AI ?? unboundAi,
-    env.WORKERS_AI_DRAFTING_MODEL ?? WORKERS_AI_DRAFTING_MODEL,
-  );
+  if (env.ANTHROPIC_API_KEY)
+    return new AnthropicDraftingModel(env.ANTHROPIC_API_KEY);
+  return new UnconfiguredDraftingModel();
 }
 
 function mailerOf(env: Env): Mailer {

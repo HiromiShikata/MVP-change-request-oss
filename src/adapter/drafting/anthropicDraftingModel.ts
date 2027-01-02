@@ -11,20 +11,11 @@ import type {
   DraftingSectionSearch,
   DraftingStep,
 } from "../../domain/usecase/adapter-interface/draftingModel";
-import {
-  citationSelectionSchema,
-  selectDraftingCitations,
-} from "./citationSelection";
-import {
-  CITATION_CHECK_SYSTEM_PROMPT,
-  checkedDraft,
-  checkSchema,
-  citationCheckPayload,
-  isOwnClaim,
-  isWrittenName,
-  MalformedDraftReplyError,
-} from "./draftingCheck";
 import { categories, proposal, record, string } from "./draftingProposal";
+import { statesEffort, withoutEffortStatement } from "./effortStatement";
+
+const DRAFTING_SYSTEM_PROMPT =
+  "対象のシステムで確かめていない状態（過去の改修が反映済みか、今の版、今のコードの構成）は断定せず「確かめる」と書く。工数の日数は、引用した文が実際の工数を述べるときだけ書き、ほかは日数も effortDays も書かない。1 項目の引用は、その項目の主張を直接支える文だけにする。";
 
 function toolBlock(
   block: ContentBlock,
@@ -48,7 +39,10 @@ export class AnthropicDraftingModel implements DraftingModel {
         : {}),
     });
   }
-  startSession(request: DraftingRequest, sectionSearch: DraftingSectionSearch) {
+  startSession(
+    request: DraftingRequest,
+    _sectionSearch: DraftingSectionSearch,
+  ) {
     const sectionBodies = new Map<string, string>();
     const messages: Anthropic.MessageParam[] = [
       {
@@ -81,6 +75,7 @@ export class AnthropicDraftingModel implements DraftingModel {
             max_tokens: 16000,
             thinking: { type: "adaptive" },
             output_config: { effort: "medium" },
+            system: DRAFTING_SYSTEM_PROMPT,
             betas: ["server-side-fallback-2026-07-01"],
             fallbacks: "default",
             tool_choice: { type: "auto" },
@@ -126,21 +121,12 @@ export class AnthropicDraftingModel implements DraftingModel {
                               additionalProperties: false,
                             },
                           },
-                          keywords: {
-                            type: "array",
-                            items: { type: "string" },
-                            minItems: 2,
-                            maxItems: 5,
-                            description:
-                              "2 to 5 search words in the language of the reference document sections found, naming the subject of this entry",
-                          },
                           effortDays: { type: ["number", "null"] },
                         },
                         required: [
                           "category",
                           "content",
                           "citations",
-                          "keywords",
                           "effortDays",
                         ],
                         additionalProperties: false,
@@ -181,151 +167,26 @@ export class AnthropicDraftingModel implements DraftingModel {
                   : [];
               }),
             );
-            return {
-              item: proposal({
-                ...entry,
-                sectionIds: Object.keys(quotes),
-                quotes,
-              }),
-              keywords: Array.isArray(entry.keywords)
-                ? entry.keywords
-                    .filter(
-                      (keyword): keyword is string =>
-                        typeof keyword === "string",
-                    )
-                    .slice(0, 5)
-                : [],
-            };
-          });
-          const items = parsedItems.map(({ item }) => item);
-          if (!items.length) return { kind: "submit", items };
-          const keywords = parsedItems.map(({ keywords }) => keywords);
-          const selected = await selectDraftingCitations(
-            items,
-            keywords,
-            sectionSearch,
-            async (system, user) => {
-              const selectionResponse = (await this.client.messages.create({
-                model: request.model,
-                max_tokens: 4000,
-                system,
-                output_config: {
-                  format: {
-                    type: "json_schema",
-                    schema: citationSelectionSchema,
-                  },
-                },
-                messages: [{ role: "user", content: user }],
-              })) as Message;
-              const selectionText = selectionResponse.content
-                .filter((block) => block.type === "text")
-                .map((block) => block.text)
-                .join("");
-              try {
-                const start = selectionText.indexOf("{");
-                const end = selectionText.lastIndexOf("}");
-                if (start < 0 || end <= start) throw new Error("invalid");
-                return JSON.parse(selectionText.slice(start, end + 1));
-              } catch {
-                throw new Error("invalid citation selection");
-              }
-            },
-          );
-          for (const section of selected.sections)
-            sectionBodies.set(section.id, section.body);
-          const { pairs, payload } = citationCheckPayload(
-            `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`,
-            selected.items,
-            sectionBodies,
-          );
-          let check:
-            | ReturnType<typeof checkedDraft<(typeof selected.items)[number]>>
-            | undefined;
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            const checkResponse = await this.client.messages.create({
-              model: request.model,
-              max_tokens: 8000,
-              system: CITATION_CHECK_SYSTEM_PROMPT,
-              output_config: {
-                format: { type: "json_schema", schema: checkSchema },
-              },
-              messages: [{ role: "user", content: JSON.stringify(payload) }],
+            const effortQuote = Object.values(quotes).some(statesEffort);
+            const content = string(entry.content);
+            const itemContent =
+              entry.category === "estimate" && !effortQuote
+                ? withoutEffortStatement(content)
+                : content;
+            if (entry.category === "estimate" && !itemContent) return null;
+            return proposal({
+              ...entry,
+              content: itemContent,
+              sectionIds: Object.keys(quotes),
+              quotes,
+              effortDays: effortQuote ? entry.effortDays : null,
             });
-            try {
-              const checkText = checkResponse.content
-                .filter((block) => block.type === "text")
-                .map((block) => block.text)
-                .join("");
-              const start = checkText.indexOf("{");
-              const end = checkText.lastIndexOf("}");
-              if (start < 0 || end <= start)
-                throw new MalformedDraftReplyError("invalid draft check");
-              let parsed: Record<string, unknown>;
-              try {
-                parsed = record(JSON.parse(checkText.slice(start, end + 1)));
-              } catch (error) {
-                throw new MalformedDraftReplyError(
-                  error instanceof Error
-                    ? error.message
-                    : "invalid draft check",
-                );
-              }
-              check = checkedDraft(parsed, selected.items, "Anthropic");
-              break;
-            } catch (error) {
-              if (!(error instanceof MalformedDraftReplyError)) throw error;
-              if (attempt === 1) throw new Error("invalid draft check");
-            }
-          }
-          if (!check) throw new Error("invalid draft check");
-          const supported = new Map<number, string>();
-          for (const { pair, claim, quote } of check.supported) {
-            const citation = pairs[pair];
-            const body = citation && sectionBodies.get(citation.sectionId);
-            if (
-              citation !== undefined &&
-              body !== undefined &&
-              isOwnClaim(selected.items[citation.itemIndex], claim) &&
-              isCitableQuote(body, quote)
-            )
-              supported.set(pair, quote);
-          }
-          const requestText = `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`;
-          const unwritten = new Set<number>();
-          for (const verdict of check.verdicts) {
-            if (
-              selected.items[verdict.entry]?.category === "affected_scope" &&
-              Array.isArray(verdict.unwrittenTargets) &&
-              verdict.unwrittenTargets.some(
-                (target) =>
-                  target !== "" &&
-                  selected.items[verdict.entry]?.content.includes(target) &&
-                  !isWrittenName(target, [
-                    requestText,
-                    ...sectionBodies.values(),
-                  ]),
-              )
-            )
-              unwritten.add(verdict.entry);
-          }
+          });
           return {
             kind: "submit",
-            items: check
-              .select(
-                selected.items.map((item, itemIndex) => {
-                  const quotes = Object.fromEntries(
-                    pairs.flatMap((citation, pair) => {
-                      const quote = supported.get(pair);
-                      return citation.itemIndex === itemIndex &&
-                        quote !== undefined
-                        ? [[citation.sectionId, quote]]
-                        : [];
-                    }),
-                  );
-                  return { ...item, sectionIds: Object.keys(quotes), quotes };
-                }),
-              )
-              .filter((_, entry) => !unwritten.has(entry)),
+            items: parsedItems.filter(
+              (item): item is NonNullable<typeof item> => item !== null,
+            ),
           };
         }
         return {
