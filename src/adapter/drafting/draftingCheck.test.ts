@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { checkedDraft, checkSchema, isWrittenName } from "./draftingCheck";
+import {
+  checkedDraft,
+  checkSchema,
+  claimsEveryWork,
+  isWrittenName,
+} from "./draftingCheck";
 
 const items = ["first", "second"];
 
@@ -134,4 +139,21 @@ describe("isWrittenName", () => {
       expect(isWrittenName(name, [request, record])).toBe(false);
     },
   );
+});
+
+describe("claimsEveryWork", () => {
+  it.each([
+    "税額計算ロジックの修正およびユニットテスト追加",
+    "受注登録の修正とテスト追加",
+    "納品書の表示を修正し、テストを追加する。",
+  ])("rejects a claim of only one of the joined works: %s", (content) => {
+    const claim = content.slice(content.indexOf("テスト")).replace("。", "");
+
+    expect(claimsEveryWork(content, claim)).toBe(false);
+    expect(claimsEveryWork(content, content.replace("。", ""))).toBe(true);
+  });
+
+  it("accepts a partial claim of an entry with one work", () => {
+    expect(claimsEveryWork("商品ごとのテスト追加", "テスト追加")).toBe(true);
+  });
 });

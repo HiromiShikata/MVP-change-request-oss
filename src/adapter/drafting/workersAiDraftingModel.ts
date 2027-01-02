@@ -18,6 +18,7 @@ import {
   conflictCheckSchema,
   GROUNDING_CHECK_SYSTEM_PROMPT,
   groundingSchema,
+  isOwnClaim,
   isWrittenName,
   MalformedDraftReplyError,
   METHOD_CHECK_SYSTEM_PROMPT,
@@ -51,7 +52,7 @@ const systemPrompt = [
   "keywords contains 2 to 5 search words in the language of the reference document sections found, naming the subject of the entry.",
   "Submit at least one item for each of the four categories.",
   "requirement holds one requirement entry for every goal, completion condition and scope limit stated in the request, never merging two of them into one entry.",
-  "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work.",
+  "affected_scope holds one entry for every file, workflow or behaviour the change touches. test_viewpoint holds one entry for every test viewpoint (behaviour to verify). estimate holds one estimate entry for every piece of work; one entry names one piece of work, so implementation and its tests are separate entries.",
   "Cite a section id only when the text of that section describes the subject of the entry. Use an empty sectionIds array when no section does.",
   "The request states what to change; document sections only describe the existing system and past changes. Never draft an entry that does what the request forbids or reports as the failure, even when a section describes it.",
   "Write each entry as the end state the request requires and the result its check should show. Do not decide how to make the change. A test viewpoint states its expected result in the same direction as the request sentence.",
@@ -695,9 +696,7 @@ export class WorkersAiDraftingModel implements DraftingModel {
               if (
                 checkedPairs.some((checked) => checked.pair === pair) &&
                 section &&
-                claim !== undefined &&
-                claim.trim() !== "" &&
-                items[citation.itemIndex]?.content.includes(claim) &&
+                isOwnClaim(items[citation.itemIndex], claim) &&
                 isCitableQuote(section.section.body, quote)
               )
                 supported.set(pair, quote);

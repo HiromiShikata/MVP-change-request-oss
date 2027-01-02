@@ -20,6 +20,7 @@ import {
   checkedDraft,
   checkSchema,
   citationCheckPayload,
+  isOwnClaim,
   isWrittenName,
   MalformedDraftReplyError,
 } from "./draftingCheck";
@@ -284,9 +285,7 @@ export class AnthropicDraftingModel implements DraftingModel {
             if (
               citation !== undefined &&
               body !== undefined &&
-              claim !== undefined &&
-              claim.trim() !== "" &&
-              selected.items[citation.itemIndex]?.content.includes(claim) &&
+              isOwnClaim(selected.items[citation.itemIndex], claim) &&
               isCitableQuote(body, quote)
             )
               supported.set(pair, quote);

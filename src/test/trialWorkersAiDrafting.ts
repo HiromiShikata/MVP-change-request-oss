@@ -17,6 +17,7 @@ import {
   insertTenant,
   insertUser,
 } from "./harness";
+import { nextCallNeuronBound } from "./workersAiNeuronBound";
 import { workersAiRunUrl } from "./workersAiRunUrl";
 
 type RequestFile = { title: string; body: string; systemLabel?: string };
@@ -170,10 +171,11 @@ async function main(): Promise<void> {
       const binding = {
         run: async (name: string, input: unknown): Promise<unknown> => {
           try {
-            if (usedNeurons >= limit) {
+            const nextCall = nextCallNeuronBound(input);
+            if (usedNeurons + nextCall > limit) {
               state.stopped = true;
               throw new Error(
-                `Neurons limit reached (${usedNeurons}/${limit}); no further model call is made`,
+                `Neurons limit would be exceeded (${usedNeurons} used, next call up to ${nextCall}, limit ${limit}); no further model call is made`,
               );
             }
             const response = await fetch(workersAiRunUrl(accountId, name), {

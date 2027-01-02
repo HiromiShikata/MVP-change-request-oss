@@ -1,7 +1,7 @@
 import { isCitableQuote } from "../../domain/entity/sectionText";
 
 const SUPPORTED_RULE =
-  "supported lists objects with pair, claim and quote for pairs whose cited sentence states the entry's own claim. Copy the claim verbatim from the entry and copy the supporting sentence character for character as quote. The same product or feature name, a neighbouring feature, another operation on the same data, or tests for an implementation entry are not support. Apply this rule to every category, including estimate. Leave the pair out when in doubt.";
+  "supported lists objects with pair, claim and quote for pairs whose cited sentence states the entry's own claim. Copy the claim verbatim from the entry and copy the supporting sentence character for character as quote. The same product or feature name, a neighbouring feature, another operation on the same data, or tests for an implementation entry are not support. For an entry that names more than one piece of work, the claim must include all of them and the quoted sentence must state all of them. Apply this rule to every category, including estimate. Leave the pair out when in doubt.";
 
 export const CITATION_CHECK_SYSTEM_PROMPT = [
   "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
@@ -67,6 +67,27 @@ export function isWrittenName(name: string, texts: string[]): boolean {
     words.every((word) =>
       sentences.some((sentence) => coveredBy(word, sentence)),
     )
+  );
+}
+
+const JOINED_WORKS =
+  /および|及び|ならびに|並びに|かつ|し、|(?<=[\p{Script=Han}\p{Script=Katakana}ーA-Za-z0-9])と(?=[\p{Script=Han}\p{Script=Katakana}A-Za-z0-9])/u;
+
+export function claimsEveryWork(content: string, claim: string): boolean {
+  const works = content.replace(/。\s*$/, "").split(JOINED_WORKS);
+  return works.length < 2 || works.every((work) => claim.includes(work.trim()));
+}
+
+export function isOwnClaim(
+  entry: { category: string; content: string } | undefined,
+  claim: string | undefined,
+): boolean {
+  return (
+    entry !== undefined &&
+    claim !== undefined &&
+    claim.trim() !== "" &&
+    entry.content.includes(claim) &&
+    (entry.category !== "estimate" || claimsEveryWork(entry.content, claim))
   );
 }
 

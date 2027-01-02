@@ -2344,6 +2344,62 @@ describe("WorkersAiDraftingModel", () => {
     });
   });
 
+  it("does not support an estimate of two works with a claim of only one of them", async () => {
+    const body =
+      "税率や端数処理、金額の境界を確認するテストも追加されています。";
+    const both = "税額計算ロジックの修正およびユニットテスト追加";
+    const single = "ユニットテスト追加";
+    const { ai } = scriptedAi([
+      JSON.stringify({
+        action: "submit",
+        items: [both, single].map((content) => ({
+          category: "estimate",
+          content,
+          sectionIds: ["s1"],
+          effortDays: 1,
+        })),
+      }),
+      JSON.stringify({
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [
+          { entry: 0, conflictingClause: "", contradicting: false },
+          { entry: 1, conflictingClause: "", contradicting: false },
+        ],
+        supported: [
+          { pair: 0, claim: single, quote: body },
+          { pair: 1, claim: single, quote: body },
+        ],
+      }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "s1",
+              documentTitle: "Change record",
+              documentKind: "change_record",
+              location: "1",
+              body,
+            },
+          ],
+        },
+      ]),
+    ).resolves.toMatchObject({
+      kind: "submit",
+      items: [
+        { content: both, sectionIds: [], quotes: {} },
+        { content: single, sectionIds: ["s1"], quotes: { s1: body } },
+      ],
+    });
+  });
+
   it("does not support an object without a claim", async () => {
     const body = "A complete supported sentence appears here.";
     const submit = JSON.stringify({
