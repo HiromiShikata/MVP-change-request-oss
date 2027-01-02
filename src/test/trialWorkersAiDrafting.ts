@@ -17,6 +17,7 @@ import {
   insertTenant,
   insertUser,
 } from "./harness";
+import { workersAiRunUrl } from "./workersAiRunUrl";
 
 type RequestFile = { title: string; body: string; systemLabel?: string };
 
@@ -176,7 +177,7 @@ async function main(): Promise<void> {
               );
             }
             const response = await fetch(
-              `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${encodeURIComponent(name)}`,
+              workersAiRunUrl(accountId, name),
               {
                 method: "POST",
                 headers: {

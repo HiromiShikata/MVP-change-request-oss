@@ -545,6 +545,21 @@ export class WorkersAiDraftingModel implements DraftingModel {
                   category: item.category,
                   content: item.content,
                 })),
+                sections: [...knownSections.values()]
+                  .map(({ section }) => section)
+                  .reduce(
+                    (selected, section) => {
+                      if (selected.total + section.body.length > 6000)
+                        return selected;
+                      selected.sections.push({
+                        section: selected.sections.length,
+                        text: section.body,
+                      });
+                      selected.total += section.body.length;
+                      return selected;
+                    },
+                    { sections: [] as { section: number; text: string }[], total: 0 },
+                  ).sections,
               }),
             },
           ];
@@ -555,20 +570,36 @@ export class WorkersAiDraftingModel implements DraftingModel {
             ) > MAX_CHECK_PROMPT_CHARACTERS
           )
             throw new Error("Workers AI draft is too large to check");
-          const method = await runReply({
-            ...modelInput(
-              this.model,
-              methodMessages,
-              methodCheckSchema,
-              "medium",
-            ),
-            max_tokens: 8000,
-          });
-          const methodCheck = checkedMethods(
-            method.reply,
-            items.length,
-            initialRequest,
-          );
+          const checkedReply = async (
+            messages: { role: "system" | "user"; content: string }[],
+            schema: Record<string, unknown>,
+            validate: (reply: Record<string, unknown>) => unknown,
+          ) => {
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+              try {
+                const result = await runReply({
+                  ...modelInput(this.model, messages, schema, "medium"),
+                  max_tokens: 8000,
+                });
+                return validate(result.reply);
+              } catch (error) {
+                if (attempt === 1) {
+                  if (
+                    error instanceof Error &&
+                    error.message.includes("stopped for length")
+                  )
+                    throw error;
+                  throw new Error("invalid draft check");
+                }
+              }
+            }
+            throw new Error("invalid draft check");
+          };
+          const methodCheck = (await checkedReply(
+            methodMessages,
+            methodCheckSchema,
+            (reply) => checkedMethods(reply, items.length, initialRequest),
+          )) as ReturnType<typeof checkedMethods>;
           const conflictMessages = [
             { role: "system" as const, content: CONFLICT_CHECK_SYSTEM_PROMPT },
             {
@@ -589,28 +620,44 @@ export class WorkersAiDraftingModel implements DraftingModel {
             ) > MAX_CHECK_PROMPT_CHARACTERS
           )
             throw new Error("Workers AI draft is too large to check");
-          const conflict = await runReply({
-            ...modelInput(
-              this.model,
-              conflictMessages,
-              conflictCheckSchema,
-              "medium",
-            ),
-            max_tokens: 8000,
-          });
-          const conflicting = checkedConflicts(conflict.reply, items.length);
+          const conflicting = (await checkedReply(
+            conflictMessages,
+            conflictCheckSchema,
+            (reply) => checkedConflicts(reply, items.length),
+          )) as Set<number>;
           const keep = items.map((item, entry) => {
             const citedBodies = item.sectionIds.flatMap((sectionId) => {
               const body = knownSections.get(sectionId)?.section.body;
               return body === undefined ? [] : [body];
             });
+            const methodInfo = methodCheck.entries[entry];
+            const methodSection =
+              methodInfo?.section !== undefined && methodInfo.section >= 0
+                ? [...knownSections.values()][methodInfo.section]?.section
+                : undefined;
             const methodReason = methodDropReason(
               item.category,
               methodCheck.addedMethods[entry] ?? "",
               citedBodies,
+              methodSection?.body,
+              methodInfo?.quote,
             );
+            const unwrittenTarget =
+              item.category === "affected_scope" &&
+              (methodInfo?.unwrittenTargets ?? []).some(
+                (target) =>
+                  target !== "" &&
+                  item.content.includes(target) &&
+                  !initialRequest.includes(target) &&
+                  ![...knownSections.values()].some(({ section }) =>
+                    section.body.includes(target),
+                  ),
+              );
             const reason =
               methodReason ??
+              (unwrittenTarget
+                ? "names a screen, report or data that is not written in the request or documents"
+                : undefined) ??
               (conflicting.has(entry)
                 ? "conflicts with the state the request requires"
                 : undefined);
@@ -622,33 +669,29 @@ export class WorkersAiDraftingModel implements DraftingModel {
               });
             return reason === undefined;
           });
-          if (!keep.some(Boolean))
-            throw new Error(
-              "Workers AI drafted no item consistent with the request",
-            );
-          const firstCheck = await runReply({
-            ...modelInput(
-              this.model,
-              checkMessages(buildPayload(true, firstPairs)),
-              groundingSchema,
-              "medium",
-            ),
-            max_tokens: 8000,
-          });
-          const firstSupported = firstCheck.reply.supported;
-          if (!validSupported(firstSupported))
-            throw new Error("invalid draft check");
+          const firstSupported = (await checkedReply(
+            checkMessages(buildPayload(true, firstPairs)),
+            groundingSchema,
+            (reply) => {
+              if (!validSupported(reply.supported))
+                throw new Error("invalid draft check");
+              return reply.supported;
+            },
+          )) as { pair: number; claim?: string; quote: string }[];
           const supported = new Map<number, string>();
           const addSupported = (
-            entries: { pair: number; quote: string }[],
+            entries: { pair: number; claim?: string; quote: string }[],
             checkedPairs: { pair: number }[],
           ) => {
-            for (const { pair, quote } of entries) {
+            for (const { pair, claim, quote } of entries) {
               const citation = citationPairs[pair];
               const section = citation && knownSections.get(citation.sectionId);
               if (
                 checkedPairs.some((checked) => checked.pair === pair) &&
                 section &&
+                (claim === undefined ||
+                  (claim.trim() !== "" &&
+                    items[citation.itemIndex]?.content.includes(claim))) &&
                 isCitableQuote(section.section.body, quote)
               )
                 supported.set(pair, quote);
@@ -675,35 +718,50 @@ export class WorkersAiDraftingModel implements DraftingModel {
               secondPairs.push(citation);
           }
           if (secondPairs.length) {
-            const secondCheck = await runReply({
-              ...modelInput(
-                this.model,
-                checkMessages(buildPayload(false, secondPairs)),
-                {
-                  type: "object",
-                  required: ["supported"],
-                  properties: {
-                    supported: supportedSchema,
-                  },
-                },
-                "medium",
-              ),
-            });
-            if (!validSupported(secondCheck.reply.supported))
-              throw new Error("invalid draft check");
-            addSupported(secondCheck.reply.supported, secondPairs);
+            const secondSupported = (await checkedReply(
+              checkMessages(buildPayload(false, secondPairs)),
+              {
+                type: "object",
+                required: ["supported"],
+                properties: { supported: supportedSchema },
+              },
+              (reply) => {
+                if (!validSupported(reply.supported))
+                  throw new Error("invalid draft check");
+                return reply.supported;
+              },
+            )) as { pair: number; claim?: string; quote: string }[];
+            addSupported(secondSupported, secondPairs);
           }
           items = items
             .map((item, itemIndex) => {
-              const quotes = Object.fromEntries(
-                citationPairs.flatMap((citation, pair) => {
+              const methodInfo = methodCheck.entries[itemIndex];
+              const methodSection =
+                methodInfo?.section !== undefined && methodInfo.section >= 0
+                  ? [...knownSections.values()][methodInfo.section]?.section
+                  : undefined;
+              const methodCitation =
+                methodSection &&
+                methodInfo?.quote &&
+                isCitableQuote(methodSection.body, methodInfo.quote) &&
+                methodCheck.addedMethods[itemIndex]?.trim()
+                  ? [[methodSection.id, methodInfo.quote] as [string, string]]
+                  : [];
+              const quotes = Object.fromEntries([
+                ...methodCitation,
+                ...citationPairs.flatMap((citation, pair) => {
                   const quote = supported.get(pair);
                   return citation.itemIndex === itemIndex && quote !== undefined
-                    ? [[citation.sectionId, quote]]
+                    ? [[citation.sectionId, quote] as [string, string]]
                     : [];
                 }),
-              );
-              return { ...item, sectionIds: Object.keys(quotes), quotes };
+              ]);
+              const sectionIds = Object.keys(quotes);
+              return {
+                ...item,
+                sectionIds,
+                quotes,
+              };
             })
             .filter((_, entry) => keep[entry]);
           return { kind: "submit", items };

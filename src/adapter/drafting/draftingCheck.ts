@@ -1,5 +1,7 @@
+import { isCitableQuote } from "../../domain/entity/sectionText";
+
 const SUPPORTED_RULE =
-  "supported lists objects with pair and quote for pairs whose cited section grounds the entry: a sentence of it states the current behaviour, file, workflow step, option or past change that the entry is about, including an entry that asks to change, verify or estimate it. Copy that sentence character for character as quote; an entry you cannot quote is not supported. Read each pair on its own. The same product or feature name alone is not support. Leave the pair out when in doubt.";
+  "supported lists objects with pair, claim and quote for pairs whose cited sentence states the entry's own claim. Copy the claim verbatim from the entry and copy the supporting sentence character for character as quote. The same product or feature name, a neighbouring feature, another operation on the same data, or tests for an implementation entry are not support. Apply this rule to every category, including estimate. Leave the pair out when in doubt.";
 
 export const CITATION_CHECK_SYSTEM_PROMPT = [
   "You check drafted entries against a change request and cited document sections. Reply with exactly one JSON object and nothing else.",
@@ -13,15 +15,19 @@ export const supportedSchema = {
   type: "array",
   items: {
     type: "object",
-    required: ["pair", "quote"],
+    required: ["pair", "claim", "quote"],
     additionalProperties: false,
-    properties: { pair: { type: "integer" }, quote: { type: "string" } },
+    properties: {
+      pair: { type: "integer" },
+      claim: { type: "string" },
+      quote: { type: "string" },
+    },
   },
 };
 
 export function validSupported(
   value: unknown,
-): value is { pair: number; quote: string }[] {
+): value is { pair: number; claim?: string; quote: string }[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -76,13 +82,18 @@ export function checkedDraft<T>(
         typeof verdict !== "object" ||
         verdict === null ||
         Array.isArray(verdict) ||
-        Object.keys(verdict).length !== 3 ||
+        (Object.keys(verdict).length !== 3 && Object.keys(verdict).length !== 4) ||
         !Object.hasOwn(verdict, "entry") ||
         !Object.hasOwn(verdict, "conflictingClause") ||
         !Object.hasOwn(verdict, "contradicting") ||
         !Number.isInteger(verdict.entry) ||
         typeof verdict.conflictingClause !== "string" ||
-        typeof verdict.contradicting !== "boolean",
+        typeof verdict.contradicting !== "boolean" ||
+        (verdict.unwrittenTargets !== undefined &&
+          (!Array.isArray(verdict.unwrittenTargets) ||
+            verdict.unwrittenTargets.some(
+              (target) => typeof target !== "string",
+            ))),
     )
   )
     throw new Error("invalid draft check");
@@ -102,6 +113,7 @@ export function checkedDraft<T>(
     throw new Error(`${provider} drafted no item consistent with the request`);
   return {
     supported: reply.supported,
+    verdicts,
     select: (checkedItems: T[]) =>
       checkedItems.filter((_, entry) => !contradicting.has(entry)),
   };
@@ -125,7 +137,11 @@ export function citationCheckPayload(
     pairs,
     payload: {
       request,
-      entries: items.map((item, entry) => ({ entry, content: item.content })),
+      entries: items.map((item, entry) => ({
+        entry,
+        category: item.category,
+        content: item.content,
+      })),
       sections: sectionIds.map((sectionId, section) => ({
         section,
         text: sectionBodies.get(sectionId),
@@ -140,14 +156,14 @@ export function citationCheckPayload(
 }
 
 export const GROUNDING_CHECK_SYSTEM_PROMPT = [
-  'You check drafted entries against cited document sections. Reply with exactly one JSON object {"supported":[{"pair":integer,"quote":string}]} and nothing else.',
+  'You check drafted entries against cited document sections. Reply with exactly one JSON object {"supported":[{"pair":integer,"claim":string,"quote":string}]} and nothing else.',
   SUPPORTED_RULE,
 ].join("\n");
 
 export const METHOD_CHECK_SYSTEM_PROMPT = [
-  'You check one change request and the drafted entries made for it. Reply with exactly one JSON object {"required":[{"sentence":string,"state":string}],"entries":[{"entry":integer,"addedMethod":string}]} and nothing else, with one object per entry.',
+  'You check one change request and the drafted entries made for it. Reply with exactly one JSON object {"required":[{"sentence":string,"state":string}],"entries":[{"entry":integer,"addedMethod":string,"section":integer,"quote":string,"unwrittenTargets":string[]}]} and nothing else, with one object per entry.',
   "required: list the one to four sentences of the request that say what must hold when the work is done: the goal, and every quoted test name, which states behaviour that must hold. Copy each sentence character for character from the request. state says in a few words what it requires of the product. When the sentence names a test, state is the behaviour the test name describes, never that the test passes or its failure is fixed.",
-  'addedMethod: for entries of category requirement or affected_scope, the words of the entry that name a way of making the change (a command, merge style, design or setting to switch to) that the request does not name as the way to do it, even when it is one of several alternatives or looks reasonable. Otherwise "". Investigating, fixing the cause, adding tests, verifying the end state and naming a file, step or component are not methods. Generic words such as fix, implement, modify and change are not methods either.',
+  'addedMethod: for entries of category requirement or affected_scope, the words of the entry that name a way of making the change (a command, merge style, design or setting to switch to) that the request does not name as the way to do it, even when it is one of several alternatives or looks reasonable. Otherwise "". If a supplied section states that method, section is its integer and quote is the sentence copied verbatim; otherwise section is -1 and quote is "". unwrittenTargets contains words copied verbatim from the entry that name a screen, report or data absent from the request and all supplied sections. Investigating, fixing the cause, adding tests, verifying the end state and naming a file, step or component are not methods. Generic words such as fix, implement, modify and change are not methods either.',
 ].join("\n");
 
 export const CONFLICT_CHECK_SYSTEM_PROMPT = [
@@ -175,11 +191,14 @@ export const methodCheckSchema = {
       type: "array",
       items: {
         type: "object",
-        required: ["entry", "addedMethod"],
+          required: ["entry", "addedMethod", "section", "quote", "unwrittenTargets"],
         additionalProperties: false,
         properties: {
           entry: { type: "integer" },
           addedMethod: { type: "string" },
+          section: { type: "integer" },
+          quote: { type: "string" },
+          unwrittenTargets: { type: "array", items: { type: "string" } },
         },
       },
     },
@@ -264,21 +283,48 @@ export function checkedMethods(
   reply: Record<string, unknown>,
   entryCount: number,
   request: string,
-): { sentence: string; addedMethods: string[] } {
+): {
+  sentence: string;
+  addedMethods: string[];
+  entries: { section: number; quote: string; unwrittenTargets: string[] }[];
+} {
   if (!Array.isArray(reply.entries)) throw new Error("invalid draft check");
   const entries = reply.entries;
   answeredEntries(entries, entryCount);
   const addedMethods = new Array<string>(entryCount).fill("");
+  const checkedEntries = new Array(entryCount).fill(null).map(() => ({
+    section: -1,
+    quote: "",
+    unwrittenTargets: [] as string[],
+  }));
   for (const value of entries) {
     const record = objectOf(value);
+    if (typeof record.addedMethod !== "string")
+      throw new Error("invalid draft check");
+    if (record.section !== undefined && !Number.isInteger(record.section))
+      throw new Error("invalid draft check");
+    if (record.quote !== undefined && typeof record.quote !== "string")
+      throw new Error("invalid draft check");
     if (
-      Object.keys(record).length !== 2 ||
-      typeof record.addedMethod !== "string"
+      record.unwrittenTargets !== undefined &&
+      (!Array.isArray(record.unwrittenTargets) ||
+        record.unwrittenTargets.some((target) => typeof target !== "string"))
     )
       throw new Error("invalid draft check");
     addedMethods[record.entry as number] = record.addedMethod;
+    checkedEntries[record.entry as number] = {
+      section: typeof record.section === "number" ? record.section : -1,
+      quote: typeof record.quote === "string" ? record.quote : "",
+      unwrittenTargets: Array.isArray(record.unwrittenTargets)
+        ? record.unwrittenTargets
+        : [],
+    };
   }
-  return { sentence: requirementSentence(reply, request), addedMethods };
+  return {
+    sentence: requirementSentence(reply, request),
+    addedMethods,
+    entries: checkedEntries,
+  };
 }
 
 export function checkedConflicts(
@@ -306,11 +352,19 @@ export function methodDropReason(
   category: string,
   addedMethod: string,
   citedBodies: string[],
+  sectionBody?: string,
+  sectionQuote?: string,
 ): string | undefined {
   if (category !== "requirement" && category !== "affected_scope")
     return undefined;
   const method = addedMethod.trim();
   if (method === "") return undefined;
+  if (
+    sectionBody !== undefined &&
+    sectionQuote !== undefined &&
+    isCitableQuote(sectionBody, sectionQuote)
+  )
+    return undefined;
   if (citedBodies.some((body) => body.includes(method))) return undefined;
   return "names a way to make the change that the request does not name";
 }

@@ -235,41 +235,67 @@ export class AnthropicDraftingModel implements DraftingModel {
             selected.items,
             sectionBodies,
           );
-          const checkResponse = await this.client.messages.create({
-            model: request.model,
-            max_tokens: 8000,
-            system: CITATION_CHECK_SYSTEM_PROMPT,
-            output_config: {
-              format: { type: "json_schema", schema: checkSchema },
-            },
-            messages: [
-              {
-                role: "user",
-                content: JSON.stringify(payload),
-              },
-            ],
-          });
-          const checkText = checkResponse.content
-            .filter((block) => block.type === "text")
-            .map((block) => block.text)
-            .join("");
-          let checkReply: Record<string, unknown>;
-          try {
-            const start = checkText.indexOf("{");
-            const end = checkText.lastIndexOf("}");
-            if (start < 0 || end <= start)
-              throw new Error("invalid draft check");
-            checkReply = record(JSON.parse(checkText.slice(start, end + 1)));
-          } catch {
-            throw new Error("invalid draft check");
+          let check: ReturnType<typeof checkedDraft> | undefined;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              const checkResponse = await this.client.messages.create({
+                model: request.model,
+                max_tokens: 8000,
+                system: CITATION_CHECK_SYSTEM_PROMPT,
+                output_config: {
+                  format: { type: "json_schema", schema: checkSchema },
+                },
+                messages: [{ role: "user", content: JSON.stringify(payload) }],
+              });
+              const checkText = checkResponse.content
+                .filter((block) => block.type === "text")
+                .map((block) => block.text)
+                .join("");
+              const start = checkText.indexOf("{");
+              const end = checkText.lastIndexOf("}");
+              if (start < 0 || end <= start)
+                throw new Error("invalid draft check");
+              check = checkedDraft(
+                record(JSON.parse(checkText.slice(start, end + 1))),
+                selected.items,
+                "Anthropic",
+              );
+              break;
+            } catch (error) {
+              if (attempt === 1) throw error;
+            }
           }
-          const check = checkedDraft(checkReply, selected.items, "Anthropic");
+          if (!check) throw new Error("invalid draft check");
           const supported = new Map<number, string>();
-          for (const { pair, quote } of check.supported) {
+          for (const { pair, claim, quote } of check.supported) {
             const citation = pairs[pair];
             const body = citation && sectionBodies.get(citation.sectionId);
-            if (body !== undefined && isCitableQuote(body, quote))
+            if (
+              body !== undefined &&
+              (claim === undefined ||
+                (claim.trim() !== "" &&
+                  selected.items[citation.itemIndex]?.content.includes(claim))) &&
+              isCitableQuote(body, quote)
+            )
               supported.set(pair, quote);
+          }
+          const requestText = `依頼タイトル: ${request.title}\n本文: ${request.body}\nシステム: ${request.systemLabel ?? "未指定"}`;
+          const unwritten = new Set<number>();
+          for (const verdict of check.verdicts) {
+            if (
+              selected.items[verdict.entry]?.category === "affected_scope" &&
+              Array.isArray(verdict.unwrittenTargets) &&
+              verdict.unwrittenTargets.some(
+                (target) =>
+                  target !== "" &&
+                  selected.items[verdict.entry].content.includes(target) &&
+                  !requestText.includes(target) &&
+                  ![...sectionBodies.values()].some((body) =>
+                    body.includes(target),
+                  ),
+              )
+            )
+              unwritten.add(verdict.entry);
           }
           return {
             kind: "submit",
@@ -286,7 +312,7 @@ export class AnthropicDraftingModel implements DraftingModel {
                 );
                 return { ...item, sectionIds: Object.keys(quotes), quotes };
               }),
-            ),
+            ).filter((_, entry) => !unwritten.has(entry)),
           };
         }
         return {
