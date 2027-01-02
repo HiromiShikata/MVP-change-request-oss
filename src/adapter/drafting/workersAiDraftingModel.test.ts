@@ -240,7 +240,14 @@ describe("WorkersAiDraftingModel", () => {
         },
       ],
     });
-    expect(JSON.stringify(calls[2]?.input)).toContain('"sections"');
+    const methodCall = calls[2];
+    if (!methodCall) throw new Error("missing method check call");
+    const methodContent = (
+      methodCall.input as { messages: { content: string }[] }
+    ).messages[1]?.content;
+    expect(JSON.parse(methodContent ?? "{}")).toMatchObject({
+      sections: [{ section: 0, text: section.body }],
+    });
   });
 
   it("drops a method that is written nowhere", async () => {
@@ -1999,14 +2006,14 @@ describe("WorkersAiDraftingModel", () => {
         })),
         supported: Array.from({ length: 8 }, (_, pair) => ({
           pair,
-          claim: `保管条件${(pair % 5) + 1}を確認する`,
+          claim: `保管条件${Math.floor(pair / 2) + 1}を確認する`,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
       }),
       JSON.stringify({
         supported: [8, 9].map((pair) => ({
           pair,
-          claim: `保管条件${pair - 7}を確認する`,
+          claim: `保管条件${Math.floor(pair / 2) + 1}を確認する`,
           quote: `本文${pair}${"x".repeat(20)}`,
         })),
       }),
@@ -2269,6 +2276,164 @@ describe("WorkersAiDraftingModel", () => {
         { sectionIds: kept ? ["s1"] : [], quotes: kept ? { s1: quote } : {} },
       ],
     });
+  });
+
+  it("does not support an object without a claim", async () => {
+    const body = "A complete supported sentence appears here.";
+    const submit = JSON.stringify({
+      action: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "要件",
+          sectionIds: ["s1"],
+          effortDays: null,
+        },
+      ],
+    });
+    const { ai } = scriptedAi([
+      submit,
+      JSON.stringify({
+        requestedOutcome: "Keep the requested behavior.",
+        verdicts: [{ entry: 0, conflictingClause: "", contradicting: false }],
+        supported: [{ pair: 0, quote: body }],
+      }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "s1",
+              documentTitle: "Specification",
+              documentKind: "specification",
+              location: "1",
+              body,
+            },
+          ],
+        },
+      ]),
+    ).resolves.toMatchObject({
+      kind: "submit",
+      items: [{ sectionIds: [], quotes: {} }],
+    });
+  });
+
+  it("uses a short section after a long section for the method check", async () => {
+    const longBody = "L".repeat(6001);
+    const shortBody = "The invoice address is selected from the dropdown.";
+    const section = {
+      id: "short-section",
+      documentTitle: "Specification",
+      documentKind: "specification" as const,
+      location: "2",
+      body: shortBody,
+    };
+    const submit = JSON.stringify({
+      action: "submit",
+      items: [
+        {
+          category: "requirement",
+          content: "Change the invoice address using a dropdown",
+          sectionIds: ["long-section", section.id],
+          effortDays: null,
+        },
+      ],
+    });
+    const { ai, calls } = scriptedAi([
+      submit,
+      JSON.stringify({
+        required: [{ sentence: checkedSentence, state: "the address changes" }],
+        entries: [
+          {
+            entry: 0,
+            addedMethod: "dropdown",
+            section: 0,
+            quote: shortBody,
+            unwrittenTargets: [],
+          },
+        ],
+      }),
+      JSON.stringify({
+        entries: [
+          {
+            entry: 0,
+            required: "the address changes",
+            entrySays: "the address changes",
+            conflict: false,
+          },
+        ],
+      }),
+      JSON.stringify({ supported: [] }),
+    ]);
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(
+      session.nextStep([
+        {
+          callId: "search-1-0",
+          sections: [
+            {
+              id: "long-section",
+              documentTitle: "Specification",
+              documentKind: "specification",
+              location: "1",
+              body: longBody,
+            },
+            section,
+          ],
+        },
+      ]),
+    ).resolves.toMatchObject({
+      kind: "submit",
+      items: [
+        {
+          sectionIds: [section.id],
+          quotes: { [section.id]: shortBody },
+        },
+      ],
+    });
+    const methodCall = calls.find((call) =>
+      (call.input as { messages?: { content: string }[] }).messages?.some(
+        (message) => message.content === METHOD_CHECK_SYSTEM_PROMPT,
+      ),
+    );
+    if (!methodCall) throw new Error("missing method check call");
+    const methodMessages = methodCall.input as {
+      messages: { content: string }[];
+    };
+    expect(JSON.parse(methodMessages.messages[1]?.content ?? "{}")).toEqual(
+      expect.objectContaining({
+        sections: [{ section: 0, text: shortBody }],
+      }),
+    );
+  });
+
+  it("does not retry an AI binding error", async () => {
+    let calls = 0;
+    const error = new Error("binding unavailable");
+    const ai = {
+      run: async () => {
+        calls += 1;
+        throw error;
+      },
+    };
+    const session = new WorkersAiDraftingModel(ai, "model-a").startSession(
+      request,
+      noSectionSearch,
+    );
+
+    await expect(session.nextStep([])).rejects.toThrow(error.message);
+    expect(calls).toBe(1);
   });
 
   it("drops an item that names a way to make the change unless a cited section states it", async () => {
