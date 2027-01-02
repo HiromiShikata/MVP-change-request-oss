@@ -83,15 +83,39 @@ async function convert(
   }
   const text =
     extension === "html" || extension === "htm"
-      ? decode(bytes)
-          .replace(
-            /<h([1-6])[^>]*>(.*?)<\/h\1>/gis,
-            (_, level, heading) =>
-              `${"#".repeat(Number(level))} ${heading.replace(/<[^>]+>/g, "")}\n`,
-          )
-          .replace(/<[^>]+>/g, " ")
+      ? htmlToText(decode(bytes))
       : decode(bytes);
   return splitText(text);
+}
+
+function htmlToText(html: string): string {
+  let out = "";
+  let position = 0;
+  while (position < html.length) {
+    const tagStart = html.indexOf("<", position);
+    if (tagStart < 0) {
+      out += html.slice(position);
+      break;
+    }
+    out += html.slice(position, tagStart);
+    const tagEnd = html.indexOf(">", tagStart + 1);
+    if (tagEnd < 0) {
+      out += html.slice(tagStart);
+      break;
+    }
+    const tag = html.slice(tagStart + 1, tagEnd);
+    const heading = /^h([1-6])(?:\s|\/|$)/i.exec(tag);
+    const headingClose = /^\/h[1-6]\s*$/i.exec(tag);
+    if (heading?.[1]) {
+      out += `\n${"#".repeat(Number(heading[1]))} `;
+    } else if (headingClose) {
+      out += "\n";
+    } else {
+      out += " ";
+    }
+    position = tagEnd + 1;
+  }
+  return out;
 }
 export async function documentCreate(
   dependencies: Dependencies,
@@ -141,8 +165,14 @@ export async function documentCreate(
     sha256,
   );
   if (existing) {
-    Object.defineProperty(existing, "duplicate", { value: true });
-    return existing;
+    const visible = await repository(dependencies).get(
+      tenant.tenantId,
+      actor.id,
+      existing.id,
+    );
+    const marked = visible ?? {};
+    Object.defineProperty(marked, "duplicate", { value: true });
+    return marked as typeof existing;
   }
   let ingestStatus: "succeeded" | "failed" = "succeeded";
   let ingestError: string | null = null;
