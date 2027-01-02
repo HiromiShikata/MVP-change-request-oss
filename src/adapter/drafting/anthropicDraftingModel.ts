@@ -71,89 +71,82 @@ export class AnthropicDraftingModel implements DraftingModel {
           });
         }
         while (true) {
-          let response: Message;
-          try {
-            response = (await this.client.beta.messages.create(
-              {
-                model: request.model,
-                max_tokens: 16000,
-                thinking: { type: "adaptive" },
-                output_config: { effort: "medium" },
-                system: DRAFTING_SYSTEM_PROMPT,
-                betas: ["server-side-fallback-2026-07-01"],
-                fallbacks: "default",
-                tool_choice: { type: "auto" },
-                tools: [
-                  {
-                    name: "search_document_sections",
-                    description: "全文検索",
-                    strict: true,
-                    input_schema: {
-                      type: "object",
-                      properties: { query: { type: "string" } },
-                      required: ["query"],
-                      additionalProperties: false,
-                    },
+          const response = (await this.client.beta.messages.create(
+            {
+              model: request.model,
+              max_tokens: 16000,
+              thinking: { type: "adaptive" },
+              output_config: { effort: "medium" },
+              system: DRAFTING_SYSTEM_PROMPT,
+              betas: ["server-side-fallback-2026-07-01"],
+              fallbacks: "default",
+              tool_choice: { type: "auto" },
+              tools: [
+                {
+                  name: "search_document_sections",
+                  description: "全文検索",
+                  strict: true,
+                  input_schema: {
+                    type: "object",
+                    properties: { query: { type: "string" } },
+                    required: ["query"],
+                    additionalProperties: false,
                   },
-                  {
-                    name: "submit_draft",
-                    description: "下書きを提出",
-                    strict: true,
-                    input_schema: {
-                      type: "object",
-                      properties: {
+                },
+                {
+                  name: "submit_draft",
+                  description: "下書きを提出",
+                  strict: true,
+                  input_schema: {
+                    type: "object",
+                    properties: {
+                      items: {
+                        type: "array",
                         items: {
-                          type: "array",
-                          items: {
-                            type: "object",
-                            properties: {
-                              category: {
-                                type: "string",
-                                enum: [...categories],
-                              },
-                              content: { type: "string" },
-                              citations: {
-                                type: "array",
-                                items: {
-                                  type: "object",
-                                  properties: {
-                                    sectionId: { type: "string" },
-                                    quote: {
-                                      type: "string",
-                                      description:
-                                        "Verbatim quote from the cited section",
-                                    },
-                                  },
-                                  required: ["sectionId", "quote"],
-                                  additionalProperties: false,
-                                },
-                              },
-                              effortDays: { type: ["number", "null"] },
+                          type: "object",
+                          properties: {
+                            category: {
+                              type: "string",
+                              enum: [...categories],
                             },
-                            required: [
-                              "category",
-                              "content",
-                              "citations",
-                              "effortDays",
-                            ],
-                            additionalProperties: false,
+                            content: { type: "string" },
+                            citations: {
+                              type: "array",
+                              items: {
+                                type: "object",
+                                properties: {
+                                  sectionId: { type: "string" },
+                                  quote: {
+                                    type: "string",
+                                    description:
+                                      "Verbatim quote from the cited section",
+                                  },
+                                },
+                                required: ["sectionId", "quote"],
+                                additionalProperties: false,
+                              },
+                            },
+                            effortDays: { type: ["number", "null"] },
                           },
+                          required: [
+                            "category",
+                            "content",
+                            "citations",
+                            "effortDays",
+                          ],
+                          additionalProperties: false,
                         },
                       },
-                      required: ["items"],
-                      additionalProperties: false,
                     },
+                    required: ["items"],
+                    additionalProperties: false,
                   },
-                ],
-                messages,
-              },
-              { maxRetries: 1 },
-            )) as Message;
-          } catch (error) {
-            if (retryUsed && error instanceof TypeError)
-              throw new Error("model stopped");
-            throw error;
-          }
+                },
+              ],
+              messages,
+            },
+            { maxRetries: 1 },
+          )) as Message;
           const message = response;
           if (message.stop_reason !== "tool_use") {
             messages.push({ role: "assistant", content: message.content });
