@@ -16,7 +16,7 @@
 
 項目ごとの引用の関連性、他モデルとの比較、Claude との比較は測定していない。CI failure の引用は inbound messages に関する README の節であり、その入力に対する関連性は低い。
 
-既定モデルは Workers AI のままとする。`src/worker/index.ts` の `WORKERS_AI_DRAFTING_MODEL` でモデルを変更でき、`DRAFTING_PROVIDER=anthropic` で Claude に切り替わる。
+既定モデルは Anthropic の Claude とし、`ANTHROPIC_API_KEY` が必要である。キーがない場合は下書きに失敗し、項目は手動で追加する。`DRAFTING_PROVIDER=workers-ai` を指定すると Workers AI に切り替わり、モデルは `WORKERS_AI_DRAFTING_MODEL` で設定する。
 
 ## 実物の model での実行記録
 
