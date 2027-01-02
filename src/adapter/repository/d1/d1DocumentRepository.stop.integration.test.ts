@@ -147,7 +147,9 @@ describe("D1 document stop", { timeout: 60000 }, () => {
 
   it("accepts the base branch positional document insert after migrations", async () => {
     await expect(
-      harness.env.DB.prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)")
+      harness.env.DB.prepare(
+        "INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)",
+      )
         .bind(
           "document-positional",
           tenantId,
