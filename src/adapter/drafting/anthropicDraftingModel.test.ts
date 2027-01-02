@@ -228,17 +228,10 @@ describe("AnthropicDraftingModel", () => {
       role: string;
       content: unknown;
     }[];
-    const errorResult = messages.at(-1)?.content as {
-      type: string;
-      is_error?: boolean;
-      content?: string;
-    }[];
-    expect(errorResult).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: "tool_result", is_error: true }),
-      ]),
-    );
-    expect(JSON.stringify(errorResult)).toContain("model stopped");
+    expect(messages.at(-1)).toEqual({
+      role: "user",
+      content: expect.stringContaining("ツール"),
+    });
   });
 
   it("rejects after invalid submit input twice", async () => {
@@ -312,8 +305,10 @@ describe("AnthropicDraftingModel", () => {
       "fake-key",
       vi
         .fn()
-        .mockResolvedValue(
-          Response.json({ stop_reason: "end_turn", content: [] }),
+        .mockImplementation(() =>
+          Promise.resolve(
+            Response.json({ stop_reason: "end_turn", content: [] }),
+          ),
         ),
     ).startSession(request, noSectionSearch);
     await expect(stopped.nextStep([])).rejects.toThrow("model stopped");
@@ -322,8 +317,10 @@ describe("AnthropicDraftingModel", () => {
       "fake-key",
       vi
         .fn()
-        .mockResolvedValue(
-          Response.json({ stop_reason: "tool_use", content: [] }),
+        .mockImplementation(() =>
+          Promise.resolve(
+            Response.json({ stop_reason: "tool_use", content: [] }),
+          ),
         ),
     ).startSession(request, noSectionSearch);
     await expect(missingTool.nextStep([])).rejects.toThrow("missing tool");
