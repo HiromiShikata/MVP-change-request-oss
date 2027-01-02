@@ -23,6 +23,7 @@ export const Confirmed: StoryObj<typeof meta> = {
           id: "item",
           category: "requirement",
           content: "入力欄を追加",
+          origin: "ai",
           reviewStatus: "confirmed",
           effortDays: 2,
           sections: [
@@ -59,6 +60,7 @@ export const ItemMarkupAndEffort: StoryObj<typeof meta> = {
           id: "unreviewed-item",
           category: "requirement",
           content: "`claude` プロセスは `-p` を指定した場合に分類する。",
+          origin: "ai",
           reviewStatus: "unreviewed",
           effortDays: null,
           sections: [],
@@ -67,8 +69,49 @@ export const ItemMarkupAndEffort: StoryObj<typeof meta> = {
           id: "confirmed-item",
           category: "requirement",
           content: "確定済みの要件",
+          origin: "ai",
           reviewStatus: "confirmed",
           effortDays: 3,
+          sections: [],
+        },
+      ],
+    },
+  },
+};
+
+export const DraftFailedWithManualItem: StoryObj<typeof meta> = {
+  args: {
+    onItemEdit: async () => undefined,
+    onItemConfirm: async () => undefined,
+    onItemEffort: async () => undefined,
+    onItemAdd: async () => undefined,
+    onRerun: () => undefined,
+    request: {
+      id: "request",
+      title: "Sample change request",
+      body: "## Problem\n\n- Add the missing requirement by hand.",
+      status: "draft_failed",
+      effortVisible: true,
+      histories: [
+        {
+          action: "draft_failed",
+          userName: null,
+          occurredAt: "2027-01-01T10:00:00.000Z",
+        },
+        {
+          action: "item_added",
+          userName: "Sample user",
+          occurredAt: "2027-01-01T10:05:00.000Z",
+        },
+      ],
+      items: [
+        {
+          id: "manual-item",
+          category: "test_viewpoint",
+          content: "手で追加したテスト観点",
+          origin: "manual",
+          reviewStatus: "unreviewed",
+          effortDays: null,
           sections: [],
         },
       ],

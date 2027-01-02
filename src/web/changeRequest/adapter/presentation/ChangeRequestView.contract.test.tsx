@@ -115,6 +115,8 @@ describe("ChangeRequestView item action contract", () => {
       expect(screen.getByRole("status").textContent).toContain("保存しました");
     });
     expect(apiRequest).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(screen.getByRole("status").textContent).toContain("保存しました");
   });
 
   it("renders read-only item content as safe inline Markdown", () => {

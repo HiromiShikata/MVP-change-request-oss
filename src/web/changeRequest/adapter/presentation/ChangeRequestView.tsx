@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   LONG_TEXT_MAX_LENGTH,
@@ -25,16 +26,20 @@ type Item = {
   id: string;
   category: "requirement" | "affected_scope" | "test_viewpoint" | "estimate";
   content: string;
+  origin: "ai" | "manual";
   reviewStatus: "unreviewed" | "modified" | "confirmed";
   effortDays: number | null;
   sections: Section[];
 };
+export type ManualItemCategory =
+  "requirement" | "affected_scope" | "test_viewpoint";
 type HistoryAction =
   | "created"
   | "assigned"
   | "draft_requested"
   | "draft_succeeded"
   | "draft_failed"
+  | "item_added"
   | "item_edited"
   | "item_effort_entered"
   | "item_confirmed"
@@ -65,11 +70,18 @@ const historyActionLabels: Record<HistoryAction, string> = {
   draft_requested: "下書きの作成を依頼",
   draft_succeeded: "下書きを作成",
   draft_failed: "下書きの作成に失敗",
+  item_added: "項目を手で追加",
   item_edited: "項目を編集",
   item_effort_entered: "見積を入力",
   item_confirmed: "項目を確定",
   exported: "出力",
 };
+const manualItemCategories: Array<[ManualItemCategory, string]> = [
+  ["requirement", "要件"],
+  ["affected_scope", "影響する画面・帳票・データ"],
+  ["test_viewpoint", "テスト観点"],
+];
+const origins = { ai: "AI で作成", manual: "手入力" } as const;
 const states = {
   unreviewed: "未確認",
   modified: "修正済み",
@@ -152,9 +164,14 @@ function ItemCard({
   return (
     <article className="grid min-w-0 gap-3 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge tone={itemStateTone[item.reviewStatus]} className="py-1">
-          {states[item.reviewStatus]}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={itemStateTone[item.reviewStatus]} className="py-1">
+            {states[item.reviewStatus]}
+          </Badge>
+          <span className="text-sm text-muted-foreground">
+            {origins[item.origin]}
+          </span>
+        </div>
         <div className="flex min-w-0 gap-2">
           {item.reviewStatus !== "confirmed" ? (
             <button
@@ -239,12 +256,99 @@ function ItemCard({
   );
 }
 
+function ItemAddForm({
+  onItemAdd,
+}: {
+  onItemAdd: (category: ManualItemCategory, content: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [category, setCategory] = useState<ManualItemCategory>("requirement");
+  const [content, setContent] = useState("");
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<FormFailure | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const submit = async () => {
+    setPending(true);
+    setFailure(null);
+    setMessage(null);
+    try {
+      const lengthError = textLimitError(
+        "項目の本文",
+        content,
+        LONG_TEXT_MAX_LENGTH,
+      );
+      if (lengthError !== null) throw new Error(lengthError);
+      await onItemAdd(category, content);
+      setContent("");
+      setMessage("追加しました");
+    } catch (error) {
+      setFailure({
+        message: error instanceof Error ? error.message : String(error),
+        rows: [],
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <section className="grid max-w-2xl gap-3">
+      <button
+        type="button"
+        className="w-fit rounded-md border border-border px-3 py-2 text-sm"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        項目を手で追加
+      </button>
+      {open ? (
+        <>
+          <label className="grid max-w-sm gap-1 text-sm">
+            項目の種類
+            <select
+              className="h-10 rounded-md border border-input px-3"
+              value={category}
+              onChange={(event) =>
+                setCategory(event.target.value as ManualItemCategory)
+              }
+            >
+              {manualItemCategories.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid gap-1 text-sm">
+            <Label htmlFor="manual-item-content">項目の本文</Label>
+            <Textarea
+              id="manual-item-content"
+              value={content}
+              {...codePointLimitInputProps(50000)}
+              onChange={(event) => setContent(event.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            className="w-fit"
+            disabled={pending}
+            onClick={() => void submit()}
+          >
+            追加
+          </Button>
+          <FormStatus failure={failure} message={message} />
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export function ChangeRequestView({
   request,
   onRerun,
   onOutput,
   assignees = [],
   onAssign,
+  onItemAdd,
   onItemEdit,
   onItemConfirm,
   onItemEffort,
@@ -254,6 +358,7 @@ export function ChangeRequestView({
   onOutput?: () => void;
   assignees?: { id: string; name: string }[];
   onAssign?: (id: string | null) => void;
+  onItemAdd?: (category: ManualItemCategory, content: string) => Promise<void>;
   onItemEdit: (itemId: string, content: string) => Promise<void>;
   onItemConfirm: (itemId: string) => Promise<void>;
   onItemEffort: (itemId: string, effortDays: number | null) => Promise<void>;
@@ -304,7 +409,10 @@ export function ChangeRequestView({
         </label>
       ) : null}
       {request.status === "draft_failed" ? (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm">
+            下書きの作成に失敗しました。「再実行」で下書きを作り直すか、「項目を手で追加」で項目を手で入力できます。
+          </p>
           <button
             type="button"
             className="rounded-md border border-border px-3 py-2 text-sm"
@@ -324,6 +432,7 @@ export function ChangeRequestView({
           </p>
         )}
       </div>
+      {onItemAdd ? <ItemAddForm onItemAdd={onItemAdd} /> : null}
       {categories.map(([category, label]) => (
         <section key={category} className="grid gap-3">
           <h2 className="text-lg font-semibold">{label}</h2>
