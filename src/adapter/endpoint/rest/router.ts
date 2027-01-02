@@ -2,6 +2,7 @@ import type { Actor } from "../../../domain/entity/actor";
 import { DomainError } from "../../../domain/entity/domainError";
 import { USER_STATUSES } from "../../../domain/entity/user";
 import {
+  changeRequestAddItem,
   changeRequestAssign,
   changeRequestAssignees,
   changeRequestCreate,
@@ -603,6 +604,25 @@ const PROTECTED_ROUTES: ProtectedRoute[] = [
     pattern: /^\/api\/change-request-assignees$/,
     handle: async ({ dependencies }, actor) =>
       responseJson(await changeRequestAssignees(dependencies, actor)),
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/change-requests\/([^/]+)\/items$/,
+    handle: async (context, actor) => {
+      const body = await requestBodyRead(context.request);
+      return responseJson(
+        await changeRequestAddItem(
+          context.dependencies,
+          actor,
+          parameter(context),
+          {
+            category: requestBodyString(body, "category"),
+            content: requestBodyString(body, "content"),
+          },
+        ),
+        201,
+      );
+    },
   },
   {
     method: "PUT",

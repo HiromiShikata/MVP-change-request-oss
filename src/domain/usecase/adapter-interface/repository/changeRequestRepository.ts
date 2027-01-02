@@ -26,6 +26,7 @@ export type ChangeRequestItem = {
   id: string;
   category: ChangeRequestItemCategory;
   content: string;
+  origin: "ai" | "manual";
   reviewStatus: "unreviewed" | "modified" | "confirmed";
   effortDays: number | null;
   sections: Section[];
@@ -76,6 +77,10 @@ export type ChangeRequestItemInput = {
   content: string;
   sectionIds: string[];
   effortDays: number | null;
+};
+export type ManualChangeRequestItemInput = {
+  category: "requirement" | "affected_scope" | "test_viewpoint";
+  content: string;
 };
 export interface ChangeRequestRepository {
   customerList(tenantId: string, all: boolean): Promise<CustomerDetail[]>;
@@ -162,6 +167,11 @@ export interface ChangeRequestRepository {
     id: string,
     items: ChangeRequestItemInput[],
   ): Promise<void>;
+  changeRequestAddItem(
+    tenantId: string,
+    id: string,
+    item: ManualChangeRequestItemInput,
+  ): Promise<ChangeRequestItem | null>;
   changeRequestAddHistory(
     tenantId: string,
     id: string,
